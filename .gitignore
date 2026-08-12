@@ -1,0 +1,21 @@
+# Artefatos de build (gerados)
+/build/
+*.exe
+*.dll
+*.pdb
+
+# Dados locais de runtime (configuração do usuário, licenças)
+/runtime/
+*.xml
+
+# QA local gerada
+assets/qa-*/
+
+# Sistema
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs e temporários
+*.log
+*.tmp
