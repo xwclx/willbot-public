@@ -1,0 +1,115 @@
+param([string]$AppPath)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$manifestPath = Join-Path $root 'app.manifest'
+$buildSource = [System.IO.File]::ReadAllText((Join-Path $root 'build.ps1'),[System.Text.Encoding]::UTF8)
+if (!(Test-Path -LiteralPath $manifestPath)) { throw 'app.manifest ausente.' }
+$manifestSource = [System.IO.File]::ReadAllText($manifestPath,[System.Text.Encoding]::UTF8)
+if ($manifestSource -notmatch '<requestedExecutionLevel\s+level="asInvoker"' -or $manifestSource -notmatch '<dpiAware[^>]*>true</dpiAware>' -or $buildSource -notmatch '/win32manifest:') { throw 'Manifest DPI-aware/asInvoker ou integração /win32manifest ausente.' }
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+$captureTest = Join-Path $env:TEMP 'UOPilotNew.HotkeyCaptureCoordinatorSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $captureTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\GlobalHotkeyManager.cs') (Join-Path $root 'src\GeneralController.cs') (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'src\HotkeyCaptureCoordinator.cs') (Join-Path $root 'tests\HotkeyCaptureCoordinatorSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação coordinator de captura falhou.' }; & $captureTest; if ($LASTEXITCODE -ne 0) { throw 'Coordinator de captura falhou.' }
+$hotkeyTest = Join-Path $env:TEMP 'UOPilotNew.GlobalHotkeyManagerSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $hotkeyTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\GeneralController.cs') (Join-Path $root 'src\GlobalHotkeyManager.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'tests\GlobalHotkeyManagerSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação hotkey manager falhou.' }; & $hotkeyTest; if ($LASTEXITCODE -ne 0) { throw 'Hotkey manager falhou.' }
+$editionTest = Join-Path $env:TEMP 'UOPilotNew.EditionGateSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $editionTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\PlanProvider.cs') (Join-Path $root 'tests\EditionGateSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke EditionGate falhou.' }
+& $editionTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke EditionGate falhou.' }
+$supervisorTest = Join-Path $env:TEMP 'UOPilotNew.AutomationSupervisorSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $supervisorTest) (Join-Path $root 'src\AutomationSupervisor.cs') (Join-Path $root 'tests\AutomationSupervisorSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação supervisor falhou.' }; & $supervisorTest; if ($LASTEXITCODE -ne 0) { throw 'Supervisor falhou.' }
+$healTest = Join-Path $env:TEMP 'UOPilotNew.HealRuleEvaluatorSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $healTest) /r:System.Windows.Forms.dll /r:System.Xml.dll (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\HealRuleEvaluator.cs') (Join-Path $root 'tests\HealRuleEvaluatorSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do Heal evaluator falhou.' }
+& $healTest
+if ($LASTEXITCODE -ne 0) { throw 'Heal evaluator falhou.' }
+$barTest = Join-Path $env:TEMP 'UOPilotNew.BarReadingSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $barTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\BarNumberReader.cs') (Join-Path $root 'src\BarReader.cs') (Join-Path $root 'tests\BarReadingSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke de barras falhou.' }
+& $barTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke sintético de barras falhou.' }
+$test = Join-Path $env:TEMP 'UOPilotNew.PersistenceSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $test) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\AutoFishingController.cs') (Join-Path $root 'tests\PersistenceSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke falhou.' }
+& $test (Join-Path $env:TEMP 'uopilotnew-smoke.xml')
+if ($LASTEXITCODE -ne 0) { throw 'Smoke falhou.' }
+$trainerTest = Join-Path $env:TEMP 'UOPilotNew.TrainerPhase1Smoke.exe'
+& $csc /nologo /unsafe /target:exe ("/out:" + $trainerTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\BattleListDetector.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'tests\TrainerPhase1Smoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke Trainer fase 1 falhou.' }
+& $trainerTest (Join-Path $env:TEMP 'uopilotnew-trainer-smoke.xml')
+if ($LASTEXITCODE -ne 0) { throw 'Smoke Trainer fase 1 falhou.' }
+$pushLootTest = Join-Path $env:TEMP 'UOPilotNew.PushLootControllerSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $pushLootTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'src\PushLootController.cs') (Join-Path $root 'tests\PushLootControllerSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke Push Loot controller falhou.' }
+& $pushLootTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke Push Loot controller falhou.' }
+$monkTest = Join-Path $env:TEMP 'UOPilotNew.MonkTrainerSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $monkTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\BattleListVision.cs') (Join-Path $root 'tests\MonkTrainerSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke Monk falhou.' }
+& $monkTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke sintético Monk falhou.' }
+$monkControllerTest = Join-Path $env:TEMP 'UOPilotNew.MonkControllerSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $monkControllerTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'src\BattleListVision.cs') (Join-Path $root 'src\MonkTrainerController.cs') (Join-Path $root 'tests\MonkControllerSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke controller Monk falhou.' }
+& $monkControllerTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke controller Monk falhou.' }
+$slimeTest = Join-Path $env:TEMP 'UOPilotNew.SlimeAmmoSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $slimeTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'src\SlimeTrainerController.cs') (Join-Path $root 'tests\SlimeAmmoSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke Slime/Munição falhou.' }
+& $slimeTest (Join-Path $env:TEMP 'uopilotnew-slime-smoke.xml')
+if ($LASTEXITCODE -ne 0) { throw 'Smoke Slime/Munição falhou.' }
+$reviewTest = Join-Path $env:TEMP 'UOPilotNew.ReviewBlockersSmoke2.exe'
+& $csc /nologo /target:exe ("/out:" + $reviewTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'src\SlimeTrainerController.cs') (Join-Path $root 'tests\ReviewBlockersSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke de blockers do review falhou.' }
+& $reviewTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke de blockers do review falhou.' }
+$generalTest = Join-Path $env:TEMP 'UOPilotNew.GeneralControllerSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $generalTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'src\GeneralController.cs') (Join-Path $root 'tests\GeneralControllerSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke GeneralController falhou.' }
+& $generalTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke GeneralController falhou.' }
+$app = if ([string]::IsNullOrEmpty($AppPath)) { Join-Path $root 'build\UOPilotNew.exe' } else { $AppPath }
+$hookTest = Join-Path $env:TEMP 'UOPilotNew.F12HookSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $hookTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'tests\F12HookSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke F12 hook falhou.' }
+& $hookTest $app
+if ($LASTEXITCODE -ne 0) { throw 'Smoke F12 hook falhou.' }
+if (!(Test-Path -LiteralPath $app)) { throw 'Execute build.ps1 antes dos smokes de MainForm/UI.' }
+$securityTest = Join-Path $env:TEMP 'UOPilotNew.SecurityBlockersSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $securityTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\SpellInputController.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'tests\SecurityBlockersSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke de blockers falhou.' }
+& $securityTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke de blockers de segurança falhou.' }
+$mainSecurityTest = Join-Path (Split-Path -Parent $app) 'UOPilotNew.MainFormSecuritySmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $mainSecurityTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll ("/r:" + $app) (Join-Path $root 'tests\MainFormSecuritySmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke MainForm/security falhou.' }
+& $mainSecurityTest $app
+if ($LASTEXITCODE -ne 0) { throw 'Smoke MainForm/security falhou.' }
+$localCaptureTest = Join-Path (Split-Path -Parent $app) 'UOPilotNew.MainFormLocalHotkeyFallbackSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $localCaptureTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll ("/r:" + $app) (Join-Path $root 'tests\MainFormLocalHotkeyFallbackSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke fallback local MainForm falhou.' }
+& $localCaptureTest $app
+if ($LASTEXITCODE -ne 0) { throw 'Smoke fallback local MainForm falhou.' }
+$metrics = Join-Path $env:TEMP 'uopilotnew-ui-metrics.txt'
+$screenshot = Join-Path $env:TEMP 'uopilotnew-ui-smoke.png'
+if (Test-Path -LiteralPath $metrics) { Remove-Item -LiteralPath $metrics -Force }
+if (Test-Path -LiteralPath $screenshot) { Remove-Item -LiteralPath $screenshot -Force }
+$process = Start-Process -FilePath $app -ArgumentList @('--smoke-ui', $metrics, $screenshot) -Wait -PassThru
+if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $metrics) -or !(Test-Path -LiteralPath $screenshot)) { throw 'Smoke de abertura/fechamento/captura da UI falhou.' }
+$layout = Get-Content -LiteralPath $metrics -Raw
+$mainSource = [System.IO.File]::ReadAllText((Join-Path $root 'src\MainForm.cs'),[System.Text.Encoding]::UTF8)
+Remove-Item -LiteralPath $metrics -Force
+if ($layout -notmatch 'DefaultWidth=330' -or $layout -notmatch 'DefaultSize=330x720' -or $layout -notmatch 'MinWidth=320' -or $layout -notmatch 'MaxWidth=None' -or $layout -notmatch 'ActualWidth=320' -or $layout -notmatch 'NavCount=7' -or $layout -notmatch 'NavOrder=General,Heal,Auto Fishing,Trainer,Tools,Debug,Hotkeys' -or $layout -notmatch 'SelectedNav=Auto Fishing' -or $layout -notmatch 'NavigableDestinations=7' -or $layout -notmatch 'VisiblePanelCount=1' -or $layout -notmatch 'VisiblePanel=Auto Fishing' -or $layout -notmatch 'Pages=7' -or $layout -notmatch 'InteractiveClipped=0' -or $layout -notmatch 'PagesWithoutClipping=7' -or $layout -notmatch 'EndReachablePages=7' -or $layout -notmatch 'HorizontalScroll=False' -or $layout -notmatch 'Footer=False' -or $layout -notmatch 'TrainerRunning=False' -or $layout -notmatch 'DpiAwareManifest=True') { throw "Smoke de navegação/Trainer falhou: $layout" }
+if ($layout -notmatch 'ContentWidth=(\d+)' -or [int]$Matches[1] -lt 285) { throw "Smoke encontrou largura de conteúdo abaixo de 285: $layout" }
+if ($mainSource -match 'Teste de Pixel' -or $mainSource -match 'IsPixelOnly') { throw 'Smoke encontrou resíduo de Teste de Pixel.' }
+if ($mainSource -match '(?i)capacity|\bCAP\b') { throw 'Smoke encontrou resíduo de CAP no MainForm.' }
+if ($mainSource -match 'Push Gold|GoldDestination|GoldSearchRegion|goldEnable|goldRegionState|goldDestinationState|SetGoldEnableOff|BuildTrainerGold') { throw 'Smoke encontrou resíduo morto de Push Gold no MainForm.' }
+if ($mainSource -notmatch 'pushStopped=StopPushLoot\("troca de alvo/perfil"\)' -or $mainSource -notmatch 'if\(!pushStopped\|\|!fishingStopped' -or $mainSource -notmatch 'target=oldTarget;targetPid=oldPid;currentProfile=oldProfile' -or $mainSource -notmatch 'SetMasterIntent\(healIntent\);ReconcileHealState') { throw 'Attach two-phase/rollback Heal e gate Push Loot ausentes ou incompletos.' }
+if ($mainSource -match 'Native\.SendInput' -or $mainSource -notmatch 'spellInputController\.Start' -or $mainSource -notmatch 'spellInputController\.Send' -or $mainSource -notmatch 'AutomationMode\.Spells|SpellInputController' -or $mainSource -notmatch 'CR\u00CDTICA:.+libera\u00E7\u00E3o do mouse n\u00E3o confirmada') { throw 'Smoke de integracao MainForm/Magias/F12 falhou: caminho direto, coordinator ou status critico ausente.' }
+$shotBase=Join-Path (Split-Path -Parent $screenshot) ([System.IO.Path]::GetFileNameWithoutExtension($screenshot))
+$requiredScreenshots=@();foreach($page in @('general','heal','fishing','trainer','tools','debug','hotkeys')){$requiredScreenshots+=($shotBase+'-330-'+$page+'.png');$requiredScreenshots+=($shotBase+'-320-'+$page+'-top.png');$requiredScreenshots+=($shotBase+'-320-'+$page+'-end.png')};$requiredScreenshots+=$screenshot
+foreach($requiredScreenshot in $requiredScreenshots){if(!(Test-Path -LiteralPath $requiredScreenshot)){throw "Screenshot obrigatória ausente: $requiredScreenshot"}}
+Write-Host "SMOKE UI OK: $layout; Screenshot=$screenshot"
