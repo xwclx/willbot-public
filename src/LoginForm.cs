@@ -120,8 +120,17 @@ namespace UOPilotNew {
             }
             AcceptButton = tabs.SelectedIndex == 1 ? registerButton : loginButton;
 
+            // "Criar conta" usa a CHAVE GRÁTIS embutida (LicenseConfig.FreeKey),
+            // pré-preenchida e somente leitura: o cliente só digita e-mail+senha.
+            if (registerKeyBox != null) {
+                registerKeyBox.Text = LicenseConfig.FreeKey == null ? "" : LicenseConfig.FreeKey;
+                registerKeyBox.ReadOnly = true;
+            }
+
             if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) {
                 SetStatus("Ativação não configurada — entre em contato com o suporte", Color.FromArgb(255, 138, 132));
+            } else if (string.IsNullOrEmpty(LicenseConfig.FreeKey)) {
+                SetStatus("Chave gratuita não configurada — entre em contato com o suporte", Color.FromArgb(255, 138, 132));
             }
         }
 
@@ -243,7 +252,7 @@ namespace UOPilotNew {
                 return;
             }
             if (key.Length == 0) {
-                SetStatus("Informe a chave de assinatura", Color.FromArgb(255, 138, 132));
+                SetStatus("Chave gratuita não configurada", Color.FromArgb(255, 138, 132));
                 return;
             }
             RunAuth(true, email, password, key, "Criando conta...");

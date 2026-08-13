@@ -3,10 +3,12 @@ using System;
 namespace UOPilotNew {
     // IPlanProvider real que consulta o LicenseGate em tempo real.
     //
-    // Edition é Premium apenas quando a licença está vigente (LicenseState.Active
-    // ou OfflineGrace). Qualquer outro estado — NotConfigured, NotActivated,
-    // Expired ou NetworkFault — resulta em Edition.Free, preservando o
-    // comportamento default (General/Debug/Hotkeys/STOP ALL permanecem livres).
+    // Edition é Premium apenas quando o usuário está AUTENTICADO (licença
+    // vigente: Active ou OfflineGrace) E a subscrição da conta/chave é paga
+    // (LicenseGate.CurrentEdition == Edition.Premium). Conta FREE logada fica
+    // na Edition.Free porém autenticada. Não autenticado (NotConfigured,
+    // NotActivated, Expired, NetworkFault) também resulta em Edition.Free,
+    // preservando General/Debug/Hotkeys/STOP ALL livres para todos.
     //
     // A avaliação no construtor e no Refresh é puramente local (lê
     // runtime\license.json do disco, sem rede), então instanciar o provider no
@@ -27,11 +29,13 @@ namespace UOPilotNew {
         public LicenseState State { get { return gate.State; } }
 
         // Reavalia a licença a partir do cache local (sem rede) e sincroniza a
-        // Edition. Chamado depois de uma ativação bem-sucedida, pelo timer
-        // periódico de reavaliação e pela UI para a Edition refletir o estado
-        // atual do cache. A lógica de estado vive no LicenseGate.EnsureActive().
+        // Edition. Premium apenas quando autenticado E subscrição paga; Free
+        // quando autenticado em free tier OU não autenticado. A lógica de
+        // estado/nível vive no LicenseGate.
         public void Refresh() {
-            edition = gate.EnsureActive() ? Edition.Premium : Edition.Free;
+            edition = (gate.IsAuthenticated && gate.CurrentEdition == Edition.Premium)
+                          ? Edition.Premium
+                          : Edition.Free;
         }
     }
 }

@@ -1,3 +1,6 @@
+param(
+    [switch]$Smoke
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $out = Join-Path $root 'build'
@@ -15,11 +18,11 @@ $refArgs = $refs | ForEach-Object { '/r:' + $_ }
 $manifest = Join-Path $root 'app.manifest'
 if (!(Test-Path -LiteralPath $manifest)) { throw 'app.manifest não foi encontrado.' }
 # Gera src\LicenseConfig.g.cs a partir de assets\keyauth.config.txt (ignorado pelo git).
-# Formato: OWNERID=... / APPNAME=... / APPVERSION=... (uma por linha).
+# Formato: OWNERID=... / APPNAME=... / APPVERSION=... / FREEEKEY=... (uma por linha).
 # Se o arquivo não existir, nenhum .g.cs é gerado e o app fica 100% Free.
 $licenseConfigPath = Join-Path $root 'assets\keyauth.config.txt'
 $licenseGenPath = Join-Path $root 'src\LicenseConfig.g.cs'
-$ownerId = ''; $appName = ''; $appVersion = ''
+$ownerId = ''; $appName = ''; $appVersion = ''; $freeKey = ''
 if (Test-Path -LiteralPath $licenseConfigPath) {
     foreach ($line in Get-Content -LiteralPath $licenseConfigPath) {
         $trimmed = $line.Trim()
@@ -31,16 +34,21 @@ if (Test-Path -LiteralPath $licenseConfigPath) {
             if ($k -eq 'OWNERID' -and $v.Length -gt 0) { $ownerId = $v }
             elseif ($k -eq 'APPNAME' -and $v.Length -gt 0) { $appName = $v }
             elseif ($k -eq 'APPVERSION' -and $v.Length -gt 0) { $appVersion = $v }
+            elseif ($k -eq 'FREEEKEY' -or $k -eq 'FREEKEY') { $freeKey = $v }
         }
     }
 }
-if ($ownerId.Length -gt 0 -or $appName.Length -gt 0) {
+if ($freeKey.Length -eq 0) {
+    Write-Host 'Aviso: FreeKey (chave gratuita) não configurado em assets\keyauth.config.txt — o cadastro de conta gratuita ficará bloqueado.'
+}
+if ($ownerId.Length -gt 0 -or $appName.Length -gt 0 -or $freeKey.Length -gt 0) {
     $gen = "// GERADO AUTOMATICAMENTE por build.ps1 a partir de assets\keyauth.config.txt. Nao editar.`r`n"
     $gen += "using System;`r`n`r`nnamespace UOPilotNew {`r`n    public static partial class LicenseConfig {`r`n"
     $gen += "        static LicenseConfig() {`r`n"
     $gen += "            OwnerId = " + ('"' + $ownerId.Replace('"','\"') + '"') + ";`r`n"
     $gen += "            AppName = " + ('"' + $appName.Replace('"','\"') + '"') + ";`r`n"
     $gen += "            AppVersion = " + ('"' + $appVersion.Replace('"','\"') + '"') + ";`r`n"
+    $gen += "            FreeKey = " + ('"' + $freeKey.Replace('"','\"') + '"') + ";`r`n"
     $gen += "        }`r`n    }`r`n}`r`n"
     Set-Content -LiteralPath $licenseGenPath -Value $gen -Encoding UTF8
 } elseif (Test-Path -LiteralPath $licenseGenPath) {
@@ -70,6 +78,17 @@ foreach ($rd in $resourceDefs) {
 }
 $appIconPath = Join-Path $embeddedDir 'app.ico'
 if (!(Test-Path -LiteralPath $appIconPath)) { throw 'Ícone do executável ausente: assets\embedded\app.ico (rode assets\build-appicon.ps1).' }
-& $csc /nologo /unsafe /target:winexe ("/win32manifest:" + $manifest) ("/win32icon:" + $appIconPath) ("/out:" + (Join-Path $out 'UOPilotNew.exe')) $refArgs $resArgs $src
+# Alvo de build (Blocker B3):
+#   - Produção (padrão, sem -Smoke): NÃO define SMOKE. O executável vendido
+#     não contém o construtor de bypass de login nem honra --smoke-ui.
+#   - Smoke (build.ps1 -Smoke ou build-smoke.ps1): compila o MESMO código com
+#     /define:SMOKE e gera build\UOPilotNew.smoke.exe (apenas para testes/UI smoke).
+$defines = @()
+$outName = 'UOPilotNew.exe'
+if ($Smoke) {
+    $defines += '/define:SMOKE'
+    $outName = 'UOPilotNew.smoke.exe'
+}
+& $csc /nologo /unsafe /target:winexe ("/win32manifest:" + $manifest) ("/win32icon:" + $appIconPath) ("/out:" + (Join-Path $out $outName)) $refArgs $resArgs $defines $src
 if ($LASTEXITCODE -ne 0) { throw 'Compilação falhou.' }
-Write-Host "Gerado: $out\UOPilotNew.exe"
+Write-Host "Gerado: $out\$outName"

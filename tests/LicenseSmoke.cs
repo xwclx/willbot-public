@@ -11,6 +11,10 @@ class LicenseSmoke {
         public DateTime? Expiry = DateTime.UtcNow.AddDays(30);
         public string Message = "ok";
         public string SessionId = "sess-default";
+        // Default de subscrição PAGA para os testes legados continuarem
+        // Premium; os casos de Free tier trocam explicitamente para FREE/0.
+        public string SubscriptionName = "MENSAL";
+        public int SubscriptionLevel = 2;
         public string ActivatedKey;
         public string ActivatedHwid;
         public string RegisteredEmail;
@@ -46,6 +50,8 @@ class LicenseSmoke {
             r.ExpiryUtc = Expiry;
             r.NetworkFault = NetworkFault;
             r.SessionId = SessionId;
+            r.SubscriptionName = SubscriptionName;
+            r.SubscriptionLevel = SubscriptionLevel;
             return r;
         }
     }
@@ -76,6 +82,10 @@ class LicenseSmoke {
         d.Hwid = hwid;
         d.ExpiryTicks = expiry.Ticks;
         d.LastContactTicks = lastContact.Ticks;
+        // Default de subscrição PAGA: os testes legados esperam Active=Premium.
+        // Os casos de Free tier configuram "FREE"/0/ausente explicitamente.
+        d.SubscriptionName = "MENSAL";
+        d.SubscriptionLevel = 2;
         return d;
     }
 
@@ -88,6 +98,8 @@ class LicenseSmoke {
         d.AuthMode = "account";
         d.Email = email;
         d.SessionId = sessionId;
+        d.SubscriptionName = "MENSAL";
+        d.SubscriptionLevel = 2;
         return d;
     }
 
@@ -100,7 +112,7 @@ class LicenseSmoke {
             DateTime t = DateTime.UtcNow;
 
             // 1) Config vazio -> NotConfigured, sem premium
-            LicenseConfig.OwnerId = ""; LicenseConfig.AppName = ""; LicenseConfig.AppVersion = "";
+            LicenseConfig.OwnerId = ""; LicenseConfig.AppName = ""; LicenseConfig.AppVersion = ""; LicenseConfig.FreeKey = "";
             LicenseGate gate = new LicenseGate(server, hwid, store, clock.Now);
             Need(gate.Evaluate() == LicenseState.NotConfigured, "config vazio deveria ser NotConfigured");
             Need(!gate.IsPremium, "config vazio nao concede premium");
@@ -110,7 +122,7 @@ class LicenseSmoke {
             Console.WriteLine("[OK] config vazio -> NotConfigured, sem premium");
 
             // Config presente para o restante
-            LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+            LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app"; LicenseConfig.FreeKey = "FREE-KEY";
 
             // 2) Chave valida -> Active, premium, cache salvo
             server.Success = true; server.NetworkFault = false;
@@ -184,7 +196,7 @@ class LicenseSmoke {
             Console.WriteLine("[OK] cache em disco: roundtrip + arquivo corrompido -> null");
 
             // 11) KeyAuthPlanProvider: Free quando NotActivated, Premium quando Active
-            LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+            LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app"; LicenseConfig.FreeKey = "FREE-KEY";
             server.Success = true; server.NetworkFault = false;
             server.Expiry = t.AddDays(30); server.Message = "ok";
             hwid.Value = "hwid1"; store.Data = null; clock.Value = t;
@@ -202,7 +214,7 @@ class LicenseSmoke {
                 providerPremium.Refresh();
                 Need(providerPremium.Edition == Edition.Premium, "refresh mantem Premium ativo");
                 // Config vazio no construtor do provider default -> Free
-                LicenseConfig.OwnerId = ""; LicenseConfig.AppName = "";
+                LicenseConfig.OwnerId = ""; LicenseConfig.AppName = ""; LicenseConfig.FreeKey = "";
                 KeyAuthPlanProvider providerDefault = new KeyAuthPlanProvider();
                 Need(providerDefault.Edition == Edition.Free, "provider default sem config deve ser Free");
                 Console.WriteLine("[OK] KeyAuthPlanProvider: NotActivated->Free, Active->Premium, default sem config->Free");
@@ -212,7 +224,7 @@ class LicenseSmoke {
             // expressa como UTC e como hora local (Kind.Local) deve produzir o
             // mesmo estado. Um gate ingênuo que compara Ticks brutos sem normalizar
             // para UTC atrasaria/adiantaria a expiração conforme o fuso (fail-open).
-            LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+            LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app"; LicenseConfig.FreeKey = "FREE-KEY";
             hwid.Value = "hwid1";
             {
                 DateTime trueTime = t.AddDays(1);
@@ -453,6 +465,179 @@ class LicenseSmoke {
                 Need(msg.IndexOf("outrasenha-secreta-456", StringComparison.OrdinalIgnoreCase) < 0,
                      "senha nao pode aparecer em mensagem de register: '" + msg + "'");
                 Console.WriteLine("[OK] senha nunca vaza em mensagens de login/register");
+            }
+
+            // 26) Subscrição FREE por login: autenticado mas Edition Free.
+            {
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app"; LicenseConfig.FreeKey = "FREE-KEY";
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.Expiry = t.AddDays(30); server.SessionId = "sess-free";
+                server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.TryLogin("free@example.com", "senha", out msg), "login FREE deveria autenticar: " + msg);
+                Need(gate.IsAuthenticated, "conta FREE autenticada -> IsAuthenticated true");
+                Need(gate.CurrentEdition == Edition.Free, "conta FREE autenticada -> Edition Free");
+                Need(gate.IsFreeTier, "conta FREE autenticada -> IsFreeTier true");
+                Need(!gate.IsPremium, "conta FREE autenticada -> sem premium");
+                Console.WriteLine("[OK] subscricao FREE -> autenticado, Edition Free, sem premium");
+            }
+
+            // 27) Subscrição MENSAL por login: autenticado E Premium.
+            {
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.Expiry = t.AddDays(30); server.SessionId = "sess-pay";
+                server.SubscriptionName = "MENSAL"; server.SubscriptionLevel = 2;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.TryLogin("pay@example.com", "senha", out msg), "login pago deveria autenticar: " + msg);
+                Need(gate.IsAuthenticated && gate.CurrentEdition == Edition.Premium, "MENSAL -> autenticado e Premium");
+                Console.WriteLine("[OK] subscricao MENSAL -> autenticado, Edition Premium");
+            }
+
+            // 28) Chave FREE por ativação: ativada e autenticada, porém Edition Free.
+            {
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.Expiry = t.AddDays(30);
+                server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.TryActivate("FREE-KEY-X", out msg), "chave FREE deveria ativar: " + msg);
+                Need(gate.IsAuthenticated && gate.CurrentEdition == Edition.Free,
+                     "chave FREE por ativacao -> autenticado, Edition Free");
+                Console.WriteLine("[OK] chave FREE por ativacao -> Edition Free autenticado");
+            }
+
+            // 29) Nome/subscrição ausente -> Free (fail-safe): cache válido porém
+            // sem nome de subscrição nunca vira Premium (a API não devolve
+            // "level"; a decisão é pelo NOME — ver Blocker B2).
+            {
+                store.Data = Cache("hwid1", t.AddDays(30), t, "K");
+                store.Data.SubscriptionName = "";
+                store.Data.SubscriptionLevel = 0;
+                hwid.Value = "hwid1"; clock.Value = t;
+                gate.Evaluate();
+                Need(gate.IsAuthenticated, "nome ausente com cache valido -> autenticado");
+                Need(gate.CurrentEdition == Edition.Free, "nome ausente -> Edition Free (fail-safe)");
+                Console.WriteLine("[OK] nome de subscricao ausente -> Free fail-safe (nunca Premium)");
+            }
+
+            // 30) Conta FREE expirada -> sem acesso (fail-closed).
+            {
+                store.Data = AccountCache("hwid1", t.AddDays(-5), t.AddDays(-10), "expired@example.com", "sess-x");
+                store.Data.SubscriptionName = "FREE"; store.Data.SubscriptionLevel = 0;
+                hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.Evaluate() == LicenseState.Expired, "conta expirada -> Expired");
+                Need(!gate.IsAuthenticated, "conta expirada -> nao autenticado");
+                Need(gate.CurrentEdition == Edition.Free, "conta expirada -> Edition Free");
+                Console.WriteLine("[OK] conta expirada -> sem acesso (fail-closed)");
+            }
+
+            // 31) Register sem FreeKey configurada -> bloqueado com mensagem
+            // clara, sem chamar o servidor nem salvar cache.
+            {
+                LicenseConfig.FreeKey = "";
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.Expiry = t.AddDays(30); server.SessionId = "sess-reg";
+                server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(!gate.TryRegister("reg@example.com", "senha", "", out msg),
+                     "register sem FreeKey configurada nao deveria funcionar");
+                Need(msg.IndexOf("Chave gratuita não configurada", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de register sem FreeKey: '" + msg + "'");
+                Need(store.Data == null, "register sem FreeKey nao salva cache");
+                Console.WriteLine("[OK] register sem FreeKey configurada -> mensagem de bloqueio, sem cache");
+                LicenseConfig.FreeKey = "FREE-KEY";
+            }
+
+            // 32) Parse real do KeyAuthClient: info.subscriptions preenche
+            // SubscriptionName/Level; múltiplas pega a primeira; ausente vira
+            // vazio/nível 0 (fail-safe Free).
+            {
+                System.Reflection.MethodInfo parse = typeof(KeyAuthClient).GetMethod(
+                    "ParseAuthResponse",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                Need(parse != null, "ParseAuthResponse deveria existir no KeyAuthClient");
+                string body = "{\"success\":true,\"message\":\"ok\",\"info\":{\"username\":\"u\",\"subscriptions\":[{\"name\":\"MENSAL\",\"subscription\":\"MENSAL\",\"expiry\":\"9999999999\",\"level\":2}],\"ip\":\"1.2.3.4\"},\"sessionid\":\"s1\"}";
+                LicencaResult parsed = (LicencaResult)parse.Invoke(null, new object[] { body, true });
+                Need(parsed.Success && parsed.SubscriptionName == "MENSAL" && parsed.SubscriptionLevel == 2,
+                     "parse de subscription MENSAL: '" + parsed.SubscriptionName + "' nivel " + parsed.SubscriptionLevel);
+                string bodyMulti = "{\"success\":true,\"message\":\"ok\",\"info\":{\"subscriptions\":[{\"name\":\"FREE\",\"subscription\":\"FREE\",\"expiry\":\"1\",\"level\":0},{\"name\":\"MENSAL\",\"subscription\":\"MENSAL\",\"expiry\":\"2\",\"level\":2}]},\"sessionid\":\"s2\"}";
+                LicencaResult parsedMulti = (LicencaResult)parse.Invoke(null, new object[] { bodyMulti, true });
+                Need(parsedMulti.SubscriptionName == "FREE" && parsedMulti.SubscriptionLevel == 0,
+                     "multiplas assinaturas deveriam pegar a primeira: '" + parsedMulti.SubscriptionName + "' nivel " + parsedMulti.SubscriptionLevel);
+                string bodyNone = "{\"success\":true,\"message\":\"ok\"}";
+                LicencaResult parsedNone = (LicencaResult)parse.Invoke(null, new object[] { bodyNone, true });
+                Need(parsedNone.SubscriptionName.Length == 0 && parsedNone.SubscriptionLevel == 0,
+                     "sem subscriptions -> vazio/nivel 0 (fail-safe)");
+                Console.WriteLine("[OK] KeyAuthClient parse subscriptions: MENSAL, multiplas->primeira, ausente->vazio");
+            }
+
+            // 33) B1: expiry como STRING entre aspas ("expiry":"1750000000") e
+            // como número puro (expiry:1750000000) devem produzir a MESMA data
+            // UTC. Antes do fix o parse só aceitava número e ExpiryUtc virava
+            // null com a resposta real da KeyAuth (login recusado).
+            {
+                System.Reflection.MethodInfo findExpiry = typeof(KeyAuthClient).GetMethod(
+                    "FindExpiryUtc",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                Need(findExpiry != null, "FindExpiryUtc deveria existir no KeyAuthClient");
+                DateTime? fromString = (DateTime?)findExpiry.Invoke(null, new object[] { "{\"success\":true,\"expiry\":\"1750000000\"}" });
+                DateTime? fromNumber = (DateTime?)findExpiry.Invoke(null, new object[] { "{\"success\":true,\"expiry\":1750000000}" });
+                Need(fromString.HasValue, "expiry string \"1750000000\" não foi parseado");
+                Need(fromNumber.HasValue, "expiry número 1750000000 não foi parseado");
+                Need(fromString.Value == fromNumber.Value, "expiry string e número deveriam gerar a mesma data");
+                Need(fromString.Value.Kind == DateTimeKind.Utc, "expiry deveria ser DateTime UTC");
+                Console.WriteLine("[OK] B1: expiry string e número -> mesma data UTC");
+            }
+
+            // 34) B2: tier pelo NOME da subscrição. A API não devolve "level":
+            // MENSAL/PREMIUM = Premium mesmo com level ausente (0). FREE
+            // (ignorando caixa/trim) = Free. Nome vazio = Free (fail-safe).
+            {
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.Expiry = t.AddDays(30); server.SessionId = "sess-tier";
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                // MENSAL com level ausente (0) -> Premium (prova que o NOME manda)
+                server.SubscriptionName = "MENSAL"; server.SubscriptionLevel = 0;
+                Need(gate.TryLogin("pay@example.com", "senha", out msg), "login MENSAL level-ausente deveria autenticar: " + msg);
+                Need(gate.IsAuthenticated && gate.CurrentEdition == Edition.Premium, "MENSAL com level ausente -> Premium (nome manda)");
+                // PREMIUM -> Premium
+                store.Data = null; server.SubscriptionName = "PREMIUM"; server.SubscriptionLevel = 0;
+                Need(gate.TryLogin("premium@example.com", "senha", out msg), "login PREMIUM deveria autenticar: " + msg);
+                Need(gate.IsAuthenticated && gate.CurrentEdition == Edition.Premium, "PREMIUM -> Premium");
+                // FREE -> Free (mesmo com level alto)
+                store.Data = null; server.SubscriptionName = "FREE"; server.SubscriptionLevel = 2;
+                Need(gate.TryLogin("free@example.com", "senha", out msg), "login FREE deveria autenticar: " + msg);
+                Need(gate.IsAuthenticated && gate.CurrentEdition == Edition.Free, "FREE -> Edition Free");
+                // nome com caixa/trim variados -> Free
+                store.Data.SubscriptionName = "  free  "; store.Data.SubscriptionLevel = 2;
+                gate.Evaluate();
+                Need(gate.CurrentEdition == Edition.Free, "nome '  free  ' -> Free (ignora caixa/trim)");
+                // nome vazio (mesmo com level alto) -> Free (fail-safe)
+                store.Data.SubscriptionName = ""; store.Data.SubscriptionLevel = 2;
+                gate.Evaluate();
+                Need(gate.CurrentEdition == Edition.Free, "nome vazio com level alto -> Free (fail-safe, nunca Premium)");
+                Console.WriteLine("[OK] B2: tier por nome — FREE->Free, MENSAL/PREMIUM->Premium, vazio->Free");
+            }
+
+            // 35) Simula a resposta REAL do KeyAuth (expiry como string +
+            // subscription MENSAL) e confirma Active + Premium.
+            {
+                System.Reflection.MethodInfo parse = typeof(KeyAuthClient).GetMethod(
+                    "ParseAuthResponse",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                string bodyReal = "{\"success\":true,\"message\":\"Login sucesso\",\"info\":{\"username\":\"u\",\"subscriptions\":[{\"name\":\"MENSAL\",\"subscription\":\"MENSAL\",\"expiry\":\"1850000000\"}]},\"sessionid\":\"s-real\"}";
+                LicencaResult parsed = (LicencaResult)parse.Invoke(null, new object[] { bodyReal, true });
+                Need(parsed.Success, "resposta real deveria ser success");
+                Need(parsed.ExpiryUtc.HasValue, "resposta real deveria preencher ExpiryUtc a partir de expiry string");
+                Need(parsed.SubscriptionName == "MENSAL", "resposta real deveria ler subscription MENSAL");
+                Need(parsed.SessionId == "s-real", "resposta real deveria ler sessionid");
+                // E o gate sobre os mesmos campos confirma Active + Premium.
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.Expiry = parsed.ExpiryUtc.Value; server.SessionId = "s-real";
+                server.SubscriptionName = parsed.SubscriptionName; server.SubscriptionLevel = parsed.SubscriptionLevel;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.TryLogin("pay@example.com", "senha", out msg), "login com resposta real deveria autenticar: " + msg);
+                Need(gate.IsAuthenticated && gate.IsPremium, "resposta real MENSAL -> Active + Premium");
+                Console.WriteLine("[OK] resposta real KeyAuth (expiry string + MENSAL) -> Active + Premium");
             }
 
             Console.WriteLine("LICENSE SMOKE OK");

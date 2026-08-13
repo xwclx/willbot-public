@@ -76,34 +76,72 @@ $generalTest = Join-Path $env:TEMP 'UOPilotNew.GeneralControllerSmoke.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke GeneralController falhou.' }
 & $generalTest
 if ($LASTEXITCODE -ne 0) { throw 'Smoke GeneralController falhou.' }
-$app = if ([string]::IsNullOrEmpty($AppPath)) { Join-Path $root 'build\UOPilotNew.exe' } else { $AppPath }
+# Blocker B3: dois executáveis. Produção (UOPilotNew.exe, compilado SEM SMOKE)
+# para os smokes de reflexão/segurança; smoke (UOPilotNew.smoke.exe,
+# /define:SMOKE via build.ps1 -Smoke) para o --smoke-ui da UI e para o fallback
+# local de hotkeys que usa o bypass de login.
+$prodApp = if ([string]::IsNullOrEmpty($AppPath)) { Join-Path $root 'build\UOPilotNew.exe' } else { $AppPath }
+$smokeApp = Join-Path $root 'build\UOPilotNew.smoke.exe'
+if (!(Test-Path -LiteralPath $smokeApp)) {
+    Write-Host 'Executável smoke ausente (build\UOPilotNew.smoke.exe). Compilando build.ps1 -Smoke...'
+    & (Join-Path $root 'build.ps1') -Smoke
+    if (!(Test-Path -LiteralPath $smokeApp)) { throw 'build.ps1 -Smoke não gerou build\UOPilotNew.smoke.exe.' }
+}
+
+function Invoke-AppWithTimeout {
+    param([string]$FilePath, [string[]]$ArgumentList, [int]$TimeoutSeconds)
+    $p = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru
+    if (-not $p.WaitForExit($TimeoutSeconds * 1000)) {
+        try { $p.Kill() } catch { }
+        throw "Processo não encerrou em ${TimeoutSeconds}s: $FilePath"
+    }
+    return $p.ExitCode
+}
 $hookTest = Join-Path $env:TEMP 'UOPilotNew.F12HookSmoke.exe'
 & $csc /nologo /target:exe ("/out:" + $hookTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'tests\F12HookSmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke F12 hook falhou.' }
-& $hookTest $app
+& $hookTest $prodApp
 if ($LASTEXITCODE -ne 0) { throw 'Smoke F12 hook falhou.' }
-if (!(Test-Path -LiteralPath $app)) { throw 'Execute build.ps1 antes dos smokes de MainForm/UI.' }
+if (!(Test-Path -LiteralPath $prodApp)) { throw 'Execute build.ps1 antes dos smokes de MainForm/UI.' }
 $securityTest = Join-Path $env:TEMP 'UOPilotNew.SecurityBlockersSmoke.exe'
 & $csc /nologo /target:exe ("/out:" + $securityTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\SpellInputController.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'tests\SecurityBlockersSmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke de blockers falhou.' }
 & $securityTest
 if ($LASTEXITCODE -ne 0) { throw 'Smoke de blockers de segurança falhou.' }
-$mainSecurityTest = Join-Path (Split-Path -Parent $app) 'UOPilotNew.MainFormSecuritySmoke.exe'
-& $csc /nologo /target:exe ("/out:" + $mainSecurityTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll ("/r:" + $app) (Join-Path $root 'tests\MainFormSecuritySmoke.cs')
+# MainForm/security roda contra o executável de PRODUÇÃO (sem SMOKE): o smoke
+# verifica que o construtor de bypass de login NÃO existe no exe vendido.
+$mainSecurityTest = Join-Path (Split-Path -Parent $prodApp) 'UOPilotNew.MainFormSecuritySmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $mainSecurityTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll ("/r:" + $prodApp) (Join-Path $root 'tests\MainFormSecuritySmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke MainForm/security falhou.' }
-& $mainSecurityTest $app
+& $mainSecurityTest $prodApp
 if ($LASTEXITCODE -ne 0) { throw 'Smoke MainForm/security falhou.' }
-$localCaptureTest = Join-Path (Split-Path -Parent $app) 'UOPilotNew.MainFormLocalHotkeyFallbackSmoke.exe'
-& $csc /nologo /target:exe ("/out:" + $localCaptureTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll ("/r:" + $app) (Join-Path $root 'tests\MainFormLocalHotkeyFallbackSmoke.cs')
+# Fallback local de hotkeys usa o bypass de login do build SMOKE (não existe em
+# produção; por isso o smoke exige o executável smoke).
+$localCaptureTest = Join-Path (Split-Path -Parent $smokeApp) 'UOPilotNew.MainFormLocalHotkeyFallbackSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $localCaptureTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll ("/r:" + $smokeApp) (Join-Path $root 'tests\MainFormLocalHotkeyFallbackSmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke fallback local MainForm falhou.' }
-& $localCaptureTest $app
+& $localCaptureTest $smokeApp
 if ($LASTEXITCODE -ne 0) { throw 'Smoke fallback local MainForm falhou.' }
 $metrics = Join-Path $env:TEMP 'uopilotnew-ui-metrics.txt'
 $screenshot = Join-Path $env:TEMP 'uopilotnew-ui-smoke.png'
 if (Test-Path -LiteralPath $metrics) { Remove-Item -LiteralPath $metrics -Force }
 if (Test-Path -LiteralPath $screenshot) { Remove-Item -LiteralPath $screenshot -Force }
-$process = Start-Process -FilePath $app -ArgumentList @('--smoke-ui', $metrics, $screenshot) -Wait -PassThru
-if ($process.ExitCode -ne 0 -or !(Test-Path -LiteralPath $metrics) -or !(Test-Path -LiteralPath $screenshot)) { throw 'Smoke de abertura/fechamento/captura da UI falhou.' }
+if (Test-Path -LiteralPath ($metrics + '.error')) { Remove-Item -LiteralPath ($metrics + '.error') -Force }
+# UI smoke usa o executável SMOKE (contém o caminho de teste --smoke-ui).
+$smokeExit = Invoke-AppWithTimeout -FilePath $smokeApp -ArgumentList @('--smoke-ui', $metrics, $screenshot) -TimeoutSeconds 90
+if ($smokeExit -ne 0 -or !(Test-Path -LiteralPath $metrics) -or !(Test-Path -LiteralPath $screenshot)) { throw 'Smoke de abertura/fechamento/captura da UI falhou.' }
+# Blocker B3: produção NÃO pode honrar --smoke-ui (pular login). Deve fechar/
+# ignorar sem abrir o app nem gerar métricas/screenshots.
+$prodMetrics = Join-Path $env:TEMP 'uopilotnew-prod-ui-metrics.txt'
+$prodScreenshot = Join-Path $env:TEMP 'uopilotnew-prod-ui-smoke.png'
+if (Test-Path -LiteralPath $prodMetrics) { Remove-Item -LiteralPath $prodMetrics -Force }
+if (Test-Path -LiteralPath $prodScreenshot) { Remove-Item -LiteralPath $prodScreenshot -Force }
+if (Test-Path -LiteralPath ($prodMetrics + '.error')) { Remove-Item -LiteralPath ($prodMetrics + '.error') -Force }
+$prodExit = Invoke-AppWithTimeout -FilePath $prodApp -ArgumentList @('--smoke-ui', $prodMetrics, $prodScreenshot) -TimeoutSeconds 20
+if ($prodExit -ne 0) { throw "UOPilotNew.exe --smoke-ui em produção deveria fechar com exit 0 (ignorar), mas retornou $prodExit." }
+if ((Test-Path -LiteralPath $prodMetrics) -or (Test-Path -LiteralPath ($prodMetrics + '.error'))) { throw 'Produção gerou métricas --smoke-ui: caminho de smoke não isolado do exe vendido.' }
+if (Test-Path -LiteralPath $prodScreenshot) { throw 'Produção gerou screenshot --smoke-ui: caminho de smoke não isolado do exe vendido.' }
+Write-Host 'SMOKE B3 OK: UOPilotNew.exe --smoke-ui em produção fecha/ignora sem abrir o app.'
 $layout = Get-Content -LiteralPath $metrics -Raw
 $mainSource = [System.IO.File]::ReadAllText((Join-Path $root 'src\MainForm.cs'),[System.Text.Encoding]::UTF8)
 Remove-Item -LiteralPath $metrics -Force

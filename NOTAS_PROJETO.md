@@ -2,7 +2,7 @@
 
 > Arquivo de continuidade: em uma nova conversa, leia este arquivo antes de alterar o projeto.
 > Versao final atualizada em 2026-08-12.
-> Estado atual: v16 (KeyAuth) / app v1.0 com modelo comercial FREE/Premium; schema de configuracao permanece v12.
+> Estado atual: v17 (KeyAuth + conta por e-mail/senha) / app v1.0 com modelo comercial FREE/Premium; schema de configuracao permanece v12.
 
 ## Projeto
 
@@ -59,6 +59,19 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - **App em Free sem config, Premium com chave**: validado de ponta a ponta; `General`, `Debug`, `Hotkeys` e `STOP ALL` funcionam em qualquer estado de licenca.
 - Testes: `LicenseSmoke` com **14 casos** e `MainFormSecuritySmoke` validando o botao `Ativar chave` e o timer de reavaliacao.
 - Fechamento documentado em `.maestro/2026-08-12-willbot-keyauth/implementation-diamond/` (SHIP).
+
+## Conta Willbot — login por e-mail/senha (v17)
+
+- Pedido do usuario: login por **e-mail/senha** como forma de ativar a assinatura e **criacao de conta** (e-mail, senha e chave de assinatura); sem bloqueio; "Sair da conta" pelo menu.
+- **API KeyAuth** (`src\LicenseClient.cs`): `ILicenseServer`/`KeyAuthClient` ganham `Register` (`type=register`, `username`=e-mail, `pass`, `key`, `hwid`), `Login` (`type=login`, `username`, `pass`, `hwid`) e `RefreshSession` (`type=check`, `sessionid`, `hwid`); `ParseAuthResponse` le `sessionid` do corpo e `TranslateAuthMessage` traduz para PT-BR sem ecoar e-mail/senha.
+- **LicenseCache retrocompativel** (`src\LicenseCache.cs`): novos campos opcionais `AuthMode` (`"key"`/`"account"`), `Email` (somente exibicao) e `SessionId` (relogin silencioso); arquivo antigo sem os campos carrega como `"key"` (default no parser); modo conta nao guarda chave de ativacao (`Key=""`).
+- **LicenseGate** (`src\LicenseGate.cs`): `TryLogin`/`TryRegister` (fluxo comum `AuthenticateAccount`, com fail-closed de expiry, HWID e UTC), `Logout` (apaga cache, Free, sem rede), `HasAccountSession`/`AccountEmail` (leitura local, somente exibicao) e `TryRefreshSession` (relogin por sessao salva; sessao invalida/revogada apaga cache e derruba para `NotActivated`).
+- **LoginForm** (`src\LoginForm.cs`): modal `Conta Willbot` com abas **Entrar**/**Criar conta**; campos de **senha mascarada** (`UseSystemPasswordChar = true`); rede em ThreadPool + `BeginInvoke` (nao trava UI); `EnsureConfigured` sem `OwnerId`/`AppName` exibe aviso e nao faz rede; `SelectTab(bool)` e construtores `( )`, `(LicenseGate)`, `(LicenseGate, bool)`.
+- **MainForm** (`src\MainForm.cs`): menu `⋮` ganha **"Sair da conta"** (`LogoutAccountFromUi`), habilitado apenas com `HasAccountSession`; botao **"Ativar chave"** nas paginas Premium ganha menu com **3 opcoes** — Entrar com e-mail e senha (`OpenAccountLogin`), Criar conta (`OpenAccountRegister`) e Ativar com chave (`ActivateLicenseFromUi`, fluxo v16).
+- **Seguranca**: senha nunca vaza (so no corpo urlencoded, mascarada na UI, sem log/excecoes); fail-closed em `success` sem expiry; UTC normalizado; HWID unico em register/login/refresh; logout derruba Premium pelos modulos pagos (`StopPremiumModules`) mantendo `General` livre; mensagem de credencial invalida e unica ("E-mail ou senha incorretos").
+- Testes: `LicenseSmoke` com **28 casos** (15–28 cobrem conta: register/login, senha errada, chave invalida, cache account, retrocompatibilidade, relogin por sessao, traducao PT-BR e "senha nunca vaza") e `MainFormSecuritySmoke` validando LoginForm, caminhos de conta e o menu.
+- **Pendencia nao-bloqueante**: `TryRefreshSession` esta pronto e testado, mas **nao esta ligado** ao timer de reavaliacao periodica (local sobre o cache) — revogacao/exclusao de conta no servidor durante a sessao so e percebida em novo login/refresh manual.
+- Fechamento documentado em `.maestro/2026-08-12-willbot-login/implementation-diamond/` (SHIP).
 
 ## Estado final entregue
 
@@ -223,8 +236,9 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - Smokes completos de persistencia v12, runtime, hotkeys, attach two-phase, `STOP ALL`, Push Loot e UI concluidos em verde.
 - Gate comercial FREE/Premium: `EditionGateSmoke` e `MainFormSecuritySmoke` (edicao FREE/Premium e bloqueio de starts) verdes; build e repositorio limpos.
 - KeyAuth v16: `LicenseSmoke` com 14 casos verde e `MainFormSecuritySmoke` validando o botao `Ativar chave` nas paginas bloqueadas e o timer de reavaliacao de 60s; suite completa 100% verde.
+- Conta Willbot v17: `LicenseSmoke` com **28 casos** verde (register/login, cache account, retrocompatibilidade, relogin por sessao, senha nunca vaza) e `MainFormSecuritySmoke` validando LoginForm (abas Entrar/Criar conta, senha mascarada), menu `Sair da conta` e o botao `Ativar chave` com 3 opcoes; suite completa 100% verde.
 - Marca v15: logo do header (`Willbot.Icons.Logo` via `HeaderLogoPanel`, 51x34 em 320, fallback textual) e icone da janela/taskbar/executavel (`Willbot.Icons.AppIcon` + `/win32icon:app.ico` via `Form.Icon` com dispose) validados no `MainFormSecuritySmoke`; smokes verdes e QA em `assets\qa-v15\`.
-- Documentacao do fechamento: `.maestro/2026-08-12-tactile-controls-runtime/implementation-diamond/`, `.maestro/2026-08-12-willbot-commercial/implementation-diamond/`, `.maestro/2026-08-12-willbot-icons/implementation-diamond/` (v14 icones embutidos), `.maestro/2026-08-12-willbot-logo-icon/implementation-diamond/` (v15 logo + icone) e `.maestro/2026-08-12-willbot-keyauth/implementation-diamond/` (v16 KeyAuth).
+- Documentacao do fechamento: `.maestro/2026-08-12-tactile-controls-runtime/implementation-diamond/`, `.maestro/2026-08-12-willbot-commercial/implementation-diamond/`, `.maestro/2026-08-12-willbot-icons/implementation-diamond/` (v14 icones embutidos), `.maestro/2026-08-12-willbot-logo-icon/implementation-diamond/` (v15 logo + icone), `.maestro/2026-08-12-willbot-keyauth/implementation-diamond/` (v16 KeyAuth) e `.maestro/2026-08-12-willbot-login/implementation-diamond/` (v17 conta por e-mail/senha).
 
 ## Pendencias manuais nao bloqueantes
 
@@ -232,6 +246,7 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - Executar teste integrado no cliente DeusOld real.
 - Executar teste do Monk contra criatura real, incluindo Stop/Retomar no sangue.
 - KeyAuth v16: integrar a leitura de `assets\keyauth.config.txt` no build (ou runtime) a partir do template `keyauth.config.txt.example`; calibrar a janela de `OfflineGrace` (hoje `GraceDays=3`); definir o fluxo de renovacao de chave (30 dias) e vincular ao plano do site; avaliar `check` online periodico (hoje a reavaliacao e local sobre o cache).
+- Conta Willbot v17: ligar `TryRefreshSession` ao timer de reavaliacao periodica (ou a um `check` periodico online) para perceber revogacao/exclusao de conta no servidor durante a sessao — hoje `TryRefreshSession` esta pronto e testado, mas nao ligado; definir o fluxo comercial de "esqueci a senha" e de troca de HWID para contas.
 - Criar o site (recomendacao: Carrd/similar) usando `site-plan.md`; certificado digital apos o primeiro cliente.
 
 ## Preferencias de trabalho

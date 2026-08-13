@@ -41,8 +41,48 @@ namespace UOPilotNew {
         public LicenseState State { get; private set; }
         public DateTime? ExpiryUtc { get; private set; }
 
+        // Autenticado = há uma licença vigente local (chave ou conta) dentro do
+        // período válido (Active ou OfflineGrace). Distingue "logado/ativado" de
+        // "Premium": uma conta FREE está autenticada porém na Edition Free.
+        // Avaliação puramente local (lê o cache), nunca faz rede.
+        public bool IsAuthenticated {
+            get {
+                LicenseState s = Evaluate();
+                return s == LicenseState.Active || s == LicenseState.OfflineGrace;
+            }
+        }
+
+        // Tier pelo NOME da subscrição (Blocker B2): a API do KeyAuth não
+        // devolve "level", apenas o nome em info.subscriptions[].subscription
+        // (ex.: "FREE", "MENSAL", "PREMIUM"). Regra: nome contém "free"
+        // (ignorando caixa/trim) -> Free; qualquer outro nome (MENSAL/PREMIUM/
+        // paga) -> Premium. Nome vazio/ausente (cache legado) => Free
+        // (fail-safe: nunca Premium). O campo SubscriptionLevel continua sendo
+        // persistido por compatibilidade, mas NÃO participa da decisão.
+        public bool IsFreeTier {
+            get {
+                if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) return true;
+                if (!IsAuthenticated) return true;
+                LicenseCacheData cache = store.Load();
+                string sub = cache == null ? "" : cache.SubscriptionName;
+                if (string.IsNullOrEmpty(sub)) return true; // ausente/vazio -> Free (fail-safe)
+                string name = sub.Trim();
+                if (name.Length == 0) return true;
+                if (name.IndexOf("free", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                return false;
+            }
+        }
+
+        // Edition resultante do nível da conta (Free/Premium). Usado pelo
+        // KeyAuthPlanProvider e pela UI.
+        public Edition CurrentEdition {
+            get { return IsFreeTier ? Edition.Free : Edition.Premium; }
+        }
+
+        // Premium somente quando autenticado E a subscrição é paga. Uma conta
+        // FREE autenticada tem IsAuthenticated=true mas IsPremium=false.
         public bool IsPremium {
-            get { return State == LicenseState.Active || State == LicenseState.OfflineGrace; }
+            get { return CurrentEdition == Edition.Premium; }
         }
 
         // Avaliação puramente local (sem rede): lê o cache e decide o estado.
@@ -134,6 +174,8 @@ namespace UOPilotNew {
                 data.Hwid = hwid;
                 data.ExpiryTicks = expiry.Ticks;
                 data.LastContactTicks = now.Ticks;
+                data.SubscriptionName = result.SubscriptionName;
+                data.SubscriptionLevel = result.SubscriptionLevel;
                 store.Save(data);
                 State = LicenseState.Active;
                 ExpiryUtc = expiry;
@@ -167,6 +209,14 @@ namespace UOPilotNew {
                 State = LicenseState.NotConfigured;
                 ExpiryUtc = null;
                 message = NotConfiguredMessage;
+                return false;
+            }
+            // Cadastro obriga a chave gratuita embutida configurada: sem ela o
+            // "Criar conta" fica bloqueado (fail-closed, nunca abre caminho).
+            if (isRegister && string.IsNullOrEmpty(LicenseConfig.FreeKey)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Chave gratuita não configurada";
                 return false;
             }
             if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password)) {
@@ -215,6 +265,8 @@ namespace UOPilotNew {
                 data.AuthMode = "account";
                 data.Email = email;          // somente exibição
                 data.SessionId = result.SessionId;
+                data.SubscriptionName = result.SubscriptionName;
+                data.SubscriptionLevel = result.SubscriptionLevel;
                 store.Save(data);
                 State = LicenseState.Active;
                 ExpiryUtc = expiry;
@@ -324,6 +376,10 @@ namespace UOPilotNew {
                 cache.LastContactTicks = now.Ticks;
                 cache.ExpiryTicks = new DateTime(result.ExpiryUtc.Value.Ticks, DateTimeKind.Utc).Ticks;
                 if (!string.IsNullOrEmpty(result.SessionId)) cache.SessionId = result.SessionId;
+                // A revalidação também pode atualizar o nível/subscrição (ex. a
+                // conta foi promovida a paga ou caiu para FREE no servidor).
+                cache.SubscriptionName = result.SubscriptionName;
+                cache.SubscriptionLevel = result.SubscriptionLevel;
                 store.Save(cache);
                 Evaluate();
                 message = "Sessão renovada";

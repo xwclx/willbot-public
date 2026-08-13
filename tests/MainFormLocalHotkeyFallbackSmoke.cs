@@ -11,7 +11,9 @@ class MainFormLocalHotkeyFallbackSmoke {
         Form form=null;
         try{
             Assembly app=Assembly.LoadFrom(args[0]);Type main=app.GetType("UOPilotNew.MainForm",true);BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
-            ConstructorInfo ctor=main.GetConstructor(hidden,null,new Type[]{typeof(IGlobalHotkeyPlatform)},null);form=(Form)ctor.Invoke(new object[]{new Platform()});form.Show();Application.DoEvents();
+            // Construtor de bypass (true) para o smoke não disparar o login
+            // obrigatório (modo "autenticado fake" isolado de produção).
+            ConstructorInfo ctor=main.GetConstructor(hidden,null,new Type[]{typeof(IGlobalHotkeyPlatform),typeof(bool)},null);form=(Form)ctor.Invoke(new object[]{new Platform(),true});form.Show();Application.DoEvents();
             main.GetField("hookInstalled",hidden).SetValue(form,false);
             FieldInfo save=main.GetField("hotkeySettingsSave",hidden);save.SetValue(form,new HotkeySettingsSave(delegate(Settings ignored,out string error){error="";return true;}));
             MethodInfo begin=main.GetMethod("BeginHotkeyCapture",hidden),process=main.GetMethod("ProcessCmdKey",hidden),configured=main.GetMethod("ConfiguredBinding",hidden);

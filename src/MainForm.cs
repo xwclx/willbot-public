@@ -271,9 +271,24 @@ namespace UOPilotNew {
         readonly SpellInputController spellInputController=new SpellInputController();
         readonly GlobalKeyboardHook keyboardHook=new GlobalKeyboardHook();readonly GlobalHotkeyManager globalHotkeyManager;readonly HotkeyCaptureCoordinator hotkeyCaptureCoordinator=new HotkeyCaptureCoordinator();readonly AutomationSupervisor automationSupervisor;HotkeySettingsSave hotkeySettingsSave=Store.Save;TextBox[] hotkeyCapture=new TextBox[3];CheckBox[] hotkeyEnabled=new CheckBox[3];Label[] hotkeyState=new Label[3];string[] hotkeyEditorError={"","",""};TextBox toolsHotkeyCapture;Label toolsHotkeyState;
         readonly EditionGate editionGate;readonly KeyAuthPlanProvider licenseProvider;Label[] editionNotices;Button[] activateButtons;MenuItem accountMenuLogoutItem;
+        // Login OBRIGATÓRIO na abertura (Opção A): quando true e não há sessão/
+        // ativação válida no cache, o MainForm abre o LoginForm modal antes do
+        // uso; fechar a janela de login fecha o programa. Em produção este campo
+        // é sempre true: o construtor de bypass que o desliga existe apenas no
+        // build de smoke (#if SMOKE, build.ps1 -Smoke) e nunca no executável
+        // vendido (Blocker B3). Os testes de UI injetam um provider fake pelo
+        // construtor (IPlanProvider), que anula o login sem bypass real.
+        bool mandatoryLoginEnabled = true;
         public MainForm():this((IPlanProvider)null){}
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,HotkeySettingsSave settingsSave):this(hotkeyPlatform,(IPlanProvider)null){hotkeySettingsSave=settingsSave??Store.Save;}
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform):this(hotkeyPlatform,(IPlanProvider)null){}
+#if SMOKE
+        // Construtor de bypass de login APENAS no build de smoke (build.ps1
+        // -Smoke / build-smoke.ps1): --smoke-ui abre a UI sem depender de
+        // rede/login. Não compilado no executável de produção — o exe vendido
+        // não contém caminho "pular login".
+        internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,bool bypassMandatoryLogin):this(hotkeyPlatform,(IPlanProvider)null){mandatoryLoginEnabled=!bypassMandatoryLogin;}
+#endif
         internal MainForm(IPlanProvider planProvider):this(null,planProvider){}
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,IPlanProvider planProvider){licenseProvider=planProvider==null?new KeyAuthPlanProvider():null;editionGate=new EditionGate(planProvider??(IPlanProvider)licenseProvider);globalHotkeyManager=hotkeyPlatform==null?new GlobalHotkeyManager():new GlobalHotkeyManager(hotkeyPlatform);automationSupervisor=new AutomationSupervisor(this);string loadNotice;cfg=Store.Load(out loadNotice);bool made;currentProfile=cfg.GetOrCreateProfile("Default",out made);if(cfg.CalibWidth>0&&cfg.CalibHeight>0)calibratedSize=new Size(cfg.CalibWidth,cfg.CalibHeight);string registerError;LoadConfiguredHotkeysWithoutRegister(out registerError);hotkeysLoaded=true;globalHotkeyManager.Validator=ValidateGlobalHotkey;Text="Willbot";TopMost=cfg.AlwaysOnTop;Size=DefaultWindowSize;MinimumSize=new Size(320,560);FormBorderStyle=FormBorderStyle.Sizable;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;BackColor=Color.FromArgb(36,35,31);ForeColor=Color.FromArgb(242,235,216);monkController.StatusChanged+=MonkStatusChanged;Build();ApplyAppIcon();globalHotkeyManager.Triggered+=GlobalHotkeyTriggered;if(registerError.Length>0)Log("Hotkeys: "+registerError);hookInstalled=keyboardHook.Install(delegate(int vk,bool up,bool injected){globalHotkeyManager.ObserveKey(vk,up,PhysicalModifiers(),injected);});if(!hookInstalled)Log("Hotkeys: hook global indisponível; captura usa fallback local.");if(loadNotice.Length>0)Log(loadNotice);Log("Aplicação aberta. Controles de ativação desligados; Trainer parado.");LogLicenseStatus();RefreshUi();StartLicenseReevaluationTimer();}
 
@@ -480,6 +495,27 @@ namespace UOPilotNew {
             LogLicenseStatus();
             Log(message);
         }
+        // Login OBRIGATÓRIO na abertura (Opção A). Avaliação puramente local
+        // (gate.IsAuthenticated lê o cache, sem rede). Com cache válido (já
+        // logado/ativado antes) o programa abre direto. Sem cache válido, o
+        // LoginForm é aberto modal; fechar sem autenticar fecha o programa.
+        // Nunca roda com provider fake injetado (licenseProvider==null) nem no
+        // bypass de smoke (--smoke-ui), mantendo os testes de UI offline.
+        void RequireLoginIfNeeded(){
+            if(!mandatoryLoginEnabled||licenseProvider==null||finalDisposeStarted)return;
+            if(licenseProvider.Gate.IsAuthenticated)return;
+            using(LoginForm form=new LoginForm(licenseProvider.Gate,false)){
+                DialogResult result=form.ShowDialog(this);
+                if(result==DialogResult.OK){
+                    ApplyAccountSuccessUi("Login obrigatório realizado. Bem-vindo.");
+                }else{
+                    // Fechar a janela de login = fechar o programa (não usa nem
+                    // o Free sem login).
+                    Application.Exit();
+                    Close();
+                }
+            }
+        }
         // Sair da conta: derruba Premium como na expiração (STOP nos módulos
         // pagos) e apaga o cache local. Sem conta logada é no-op seguro.
         void LogoutAccountFromUi(){
@@ -515,8 +551,9 @@ namespace UOPilotNew {
             string when=gate.ExpiryUtc.HasValue?" — expira em "+gate.ExpiryUtc.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm"):"";
             string account=gate.HasAccountSession?" — Conta: "+gate.AccountEmail:"";
             switch(gate.State){
-                case LicenseState.Active:Log("Licença: Premium ativa"+account+when);break;
-                case LicenseState.OfflineGrace:Log("Licença: Premium em carência offline"+account+when);break;
+                case LicenseState.Active:
+                case LicenseState.OfflineGrace:
+                    Log("Licença: "+(gate.CurrentEdition==Edition.Premium?"Premium ativa":"Free ativa (conta logada)")+account+when);break;
                 case LicenseState.Expired:Log("Licença: expirada"+account+when);break;
                 case LicenseState.NotConfigured:Log("Licença: Free — ativação não configurada");break;
                 case LicenseState.NetworkFault:Log("Licença: Free — falha de rede na última verificação");break;
@@ -1008,7 +1045,7 @@ namespace UOPilotNew {
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(!finalDisposeStarted&&hotkeysLoaded&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(Handle,out error)&&error.Length>0)Log("Hotkeys: "+error);RefreshHotkeyUi();}}
         protected override void OnHandleDestroyed(EventArgs e){if(!finalDisposeStarted&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(IntPtr.Zero,true,out error)&&error.Length>0)Log("Hotkeys cleanup: "+error);RefreshHotkeyUi();}base.OnHandleDestroyed(e);}
         protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
-        protected override void OnShown(EventArgs e){base.OnShown(e);if(master!=null){master.CheckedChanged+=MasterHealChanged;TableLayoutPanel line=master.Parent as TableLayoutPanel;if(line!=null){healStatus=line.GetControlFromPosition(1,0) as Label;if(healStatus!=null)healStatus.Text="Heal desativado";}}if(!string.IsNullOrEmpty(cfg.TargetTitle))Log("Configuração carregada; alvo persistido requer nova seleção explícita.");}
+        protected override void OnShown(EventArgs e){base.OnShown(e);if(master!=null){master.CheckedChanged+=MasterHealChanged;TableLayoutPanel line=master.Parent as TableLayoutPanel;if(line!=null){healStatus=line.GetControlFromPosition(1,0) as Label;if(healStatus!=null)healStatus.Text="Heal desativado";}}if(!string.IsNullOrEmpty(cfg.TargetTitle))Log("Configuração carregada; alvo persistido requer nova seleção explícita.");RequireLoginIfNeeded();}
         void MasterHealChanged(object sender,EventArgs e){if(loadingUi)return;if(!GuardHealStartToggle(master))return;masterEnabled=master.Checked;if(masterEnabled&&running)return;ReconcileHealState();}
         protected override void OnClosed(EventArgs e){hotkeyCaptureCoordinator.Dispose();StopPushLoot("fechamento");base.OnClosed(e);}
         bool IAutomationSupervisorHost.GeneralRunning{get{return generalController.IsRunning;}}bool IAutomationSupervisorHost.FishingRunning{get{return fishingController.IsRunning;}}bool IAutomationSupervisorHost.SlimeRunning{get{return slimeController.IsRunning;}}bool IAutomationSupervisorHost.MonkRunning{get{return monkController.IsRunning;}}bool[] IAutomationSupervisorHost.GeneralEnables{get{bool[] x=new bool[4];for(int i=0;i<4;i++)x[i]=generalEnable[i]!=null&&generalEnable[i].Checked;return x;}}

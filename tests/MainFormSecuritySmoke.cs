@@ -127,6 +127,53 @@ class MainFormSecuritySmoke {
             activateAction.Invoke(form,null);
             Need(main.GetField("activateButtons",hidden)!=null,"activateButtons removido (fluxo por chave)");
         }finally{if(lf!=null)lf.Dispose();}
+        // ---- Login obrigatório (Opção A) / Blocker B3 ----
+        // O gate de startup vive no MainForm: campo de login mandatório + método
+        // que abre o LoginForm modal quando não autenticado. Este smoke roda
+        // contra o executável de PRODUÇÃO (compilado sem SMOKE): o construtor de
+        // bypass de login deve NÃO existir (é #if SMOKE apenas no build-smoke).
+        // O UI smoke continua funcionando sem bypass via provider fake injetado
+        // pelo construtor (IPlanProvider), que anula o login obrigatório.
+        FieldInfo mandatoryField=main.GetField("mandatoryLoginEnabled",hidden);
+        Need(mandatoryField!=null,"mandatoryLoginEnabled ausente no MainForm");
+        Need(main.GetMethod("RequireLoginIfNeeded",hidden)!=null,"RequireLoginIfNeeded ausente no MainForm");
+        Need(main.GetConstructor(hidden,null,new Type[]{typeof(IGlobalHotkeyPlatform),typeof(bool)},null)==null,"construtor de bypass de login NÃO deveria existir no executável de produção (deve ser #if SMOKE)");
+        Need(main.GetField("licenseProvider",hidden).GetValue(form)==null,"provider fake deveria anular o login obrigatório no smoke");
+        main.GetMethod("RequireLoginIfNeeded",hidden).Invoke(form,null); // no-op seguro com provider fake (sem modal)
+        // O LicenseGate expõe autenticação e tier para o gate obrigatório.
+        Type gateType=typeof(LicenseGate);
+        Need(gateType.GetProperty("IsAuthenticated")!=null,"LicenseGate.IsAuthenticated ausente");
+        Need(gateType.GetProperty("CurrentEdition")!=null,"LicenseGate.CurrentEdition ausente");
+        Need(gateType.GetProperty("IsFreeTier")!=null,"LicenseGate.IsFreeTier ausente");
+        // Sem configuração: sem autenticação, Edition Free (bloqueia uso) e o
+        // LoginForm exibe o aviso de "não configurada".
+        string savedOwner=LicenseConfig.OwnerId,savedApp=LicenseConfig.AppName,savedFree=LicenseConfig.FreeKey;
+        try{
+            LicenseConfig.OwnerId="";LicenseConfig.AppName="";LicenseConfig.FreeKey="";
+            LicenseGate unconfigured=new LicenseGate();
+            Need(!unconfigured.IsAuthenticated,"sem config não autentica");
+            Need(unconfigured.CurrentEdition==Edition.Free,"sem config -> Edition Free");
+            Form lfUn=null;try{
+                lfUn=(Form)loginType.GetConstructor(BindingFlags.Instance|BindingFlags.Public,null,new Type[]{typeof(LicenseGate)},null).Invoke(new object[]{new LicenseGate()});
+                lfUn.CreateControl();Application.DoEvents();
+                Need(HasText(lfUn,"não configurada"),"LoginForm sem config deveria exibir 'não configurada'");
+            }finally{if(lfUn!=null)lfUn.Dispose();}
+        }finally{
+            LicenseConfig.OwnerId=savedOwner;LicenseConfig.AppName=savedApp;LicenseConfig.FreeKey=savedFree;
+        }
+        // "Criar conta" pré-preenche a chave gratuita embutida (somente leitura).
+        try{
+            LicenseConfig.FreeKey="FREE-KEY-TEST";
+            Form lfPre=null;try{
+                lfPre=(Form)loginType.GetConstructor(BindingFlags.Instance|BindingFlags.Public,null,new Type[]{typeof(LicenseGate)},null).Invoke(new object[]{new LicenseGate()});
+                lfPre.CreateControl();Application.DoEvents();
+                TextBox regKey=Field<TextBox>(loginType,lfPre,"registerKeyBox",hidden);
+                Need(regKey.Text=="FREE-KEY-TEST","registerKeyBox deveria pré-preencher FreeKey: '"+regKey.Text+"'");
+                Need(regKey.ReadOnly,"registerKeyBox deveria ser somente leitura (chave embutida)");
+            }finally{if(lfPre!=null)lfPre.Dispose();}
+        }finally{
+            LicenseConfig.FreeKey=savedFree;
+        }
         Need(!master.Enabled,"Heal master deve estar desabilitado na versão gratuita");
         Need(((CheckBox)main.GetField("pushLootEnabled",hidden).GetValue(form)).Enabled==false,"Push Loot checkbox deve estar desabilitado na versão gratuita");
         Need(main.GetMethod("ApplyEditionUi",hidden)!=null&&main.GetMethod("EditionBlocked",hidden)!=null,"helpers de edition ausentes");

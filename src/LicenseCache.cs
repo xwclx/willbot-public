@@ -21,6 +21,11 @@ namespace UOPilotNew {
         public string Email;
         // Sessão da conta (modo conta): usada para relogin silencioso.
         public string SessionId;
+        // Nível/subscrição retornada pelo KeyAuth (info.subscriptions[0]).
+        // Campos opcionais: arquivos antigos sem eles são tratados como Free
+        // (fail-safe), nunca como Premium.
+        public string SubscriptionName;
+        public int SubscriptionLevel;
     }
 
     public interface ILicenseStore {
@@ -89,7 +94,9 @@ namespace UOPilotNew {
                    ",\"lastContactTicks\":" + data.LastContactTicks.ToString() +
                    ",\"authMode\":\"" + JsonEscape(mode) + "\"" +
                    ",\"email\":\"" + JsonEscape(data.Email) + "\"" +
-                   ",\"sessionId\":\"" + JsonEscape(data.SessionId) + "\"}";
+                   ",\"sessionId\":\"" + JsonEscape(data.SessionId) + "\"" +
+                   ",\"subscriptionName\":\"" + JsonEscape(data.SubscriptionName) + "\"" +
+                   ",\"subscriptionLevel\":" + data.SubscriptionLevel.ToString() + "}";
         }
 
         static LicenseCacheData Parse(string text) {
@@ -106,6 +113,13 @@ namespace UOPilotNew {
             if (string.IsNullOrEmpty(data.AuthMode)) data.AuthMode = "key";
             data.Email = GetString(text, "email");
             data.SessionId = GetString(text, "sessionId");
+            // Campos opcionais: arquivo antigo sem eles vira Free (fail-safe).
+            data.SubscriptionName = GetString(text, "subscriptionName");
+            long subLevel;
+            data.SubscriptionLevel = 0;
+            if (TryGetLong(text, "subscriptionLevel", out subLevel)) {
+                data.SubscriptionLevel = (int)subLevel;
+            }
             return data;
         }
 

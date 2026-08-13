@@ -6,6 +6,9 @@ using System.Text;
 namespace UOPilotNew {
     // Resultado da ativação/verificação de licença. SessionId é preenchido
     // apenas pelos fluxos de conta (register/login); nunca contém senha.
+    // SubscriptionName/SubscriptionLevel são lidos de info.subscriptions da
+    // resposta do KeyAuth (primeira assinatura) e permitem distinguir conta
+    // FREE de conta paga (MENSAL) sem chamadas adicionais.
     public struct LicencaResult {
         public bool Success;
         public string Message;
@@ -13,6 +16,8 @@ namespace UOPilotNew {
         public bool NetworkFault;
         public bool NotConfigured;
         public string SessionId;
+        public string SubscriptionName;
+        public int SubscriptionLevel;
     }
 
     public interface ILicenseServer {
@@ -160,6 +165,11 @@ namespace UOPilotNew {
             result.Success = FindBool(body, "\"success\":");
             result.Message = TranslateMessage(FindString(body, "\"message\":\""));
             result.ExpiryUtc = FindExpiryUtc(body);
+            string subName;
+            int subLevel;
+            FindSubscriptionInfo(body, out subName, out subLevel);
+            result.SubscriptionName = subName;
+            result.SubscriptionLevel = subLevel;
             return result;
         }
 
@@ -173,7 +183,55 @@ namespace UOPilotNew {
             result.Message = TranslateAuthMessage(FindString(body, "\"message\":\""), isLogin);
             result.ExpiryUtc = FindExpiryUtc(body);
             result.SessionId = FindString(body, "\"sessionid\":\"");
+            string subName;
+            int subLevel;
+            FindSubscriptionInfo(body, out subName, out subLevel);
+            result.SubscriptionName = subName;
+            result.SubscriptionLevel = subLevel;
             return result;
+        }
+
+        // Lê a primeira assinatura de info.subscriptions (nome + nível). Quando
+        // o array não existe, tenta o corpo inteiro como fallback tolerante. Se
+        // nada for encontrado, name vazio e level 0 (o gate trata como Free,
+        // fail-safe).
+        static void FindSubscriptionInfo(string body, out string name, out int level) {
+            name = "";
+            level = 0;
+            if (string.IsNullOrEmpty(body)) return;
+            int start = 0;
+            int end = body.Length;
+            int sub = body.IndexOf("\"subscriptions\"", StringComparison.Ordinal);
+            if (sub >= 0) {
+                int open = body.IndexOf('[', sub);
+                int close = body.IndexOf(']', sub);
+                if (open >= 0 && close > open) {
+                    start = open;
+                    end = close;
+                }
+            }
+            string s = FindStringRange(body, start, end, "\"subscription\":");
+            if (s.Length == 0) s = FindStringRange(body, start, end, "\"name\":");
+            name = s;
+            long lvl;
+            if (TryReadLong(body, start, end, "\"level\":", out lvl)) {
+                level = (int)lvl;
+            }
+        }
+
+        // Variante de FindString que respeita um intervalo [start,end) e tolera
+        // espaços após os dois-pontos. O marker não inclui a aspa de abertura;
+        // o valor começa logo após ela.
+        static string FindStringRange(string body, int start, int end, string marker) {
+            int i = body.IndexOf(marker, start, end - start, StringComparison.Ordinal);
+            if (i < 0) return "";
+            i += marker.Length;
+            while (i < end && (body[i] == ' ' || body[i] == '\t' || body[i] == '\r' || body[i] == '\n')) i++;
+            if (i >= end || body[i] != '"') return "";
+            i++;
+            int q = body.IndexOf('"', i);
+            if (q < 0 || q >= end) return "";
+            return body.Substring(i, q - i);
         }
 
         static LicencaResult NetworkFailure() {
@@ -215,9 +273,12 @@ namespace UOPilotNew {
         }
 
         // Expiração: prefere o expiry dentro de "subscriptions"; senão usa o
-        // primeiro "expiry": do corpo. Valor é unix seconds (long) convertido
-        // para DateTime UTC (DateTimeOffset.FromUnixTimeSeconds não existe no
-        // .NET 4, então soma manual sobre o epoch).
+        // primeiro "expiry": do corpo. A KeyAuth real devolve o valor como
+        // string entre aspas ("expiry":"123") e também pode devolver número
+        // puro (expiry:123); ambos são aceitos (Blocker B1). Valor é unix
+        // seconds (long) convertido para DateTime UTC
+        // (DateTimeOffset.FromUnixTimeSeconds não existe no .NET 4, então soma
+        // manual sobre o epoch).
         static DateTime? FindExpiryUtc(string body) {
             long seconds;
             int sub = body.IndexOf("\"subscriptions\"", StringComparison.Ordinal);
@@ -234,12 +295,18 @@ namespace UOPilotNew {
             return null;
         }
 
+        // Lê um inteiro após um marker JSON. Aceita TANTO valor númerico puro
+        // ("level":2) QUANTO número entre aspas ("expiry":"123") — a API do
+        // KeyAuth devolve expiry como string. Espaços e tabulações após os
+        // dois-pontos são tolerados; a leitura para no primeiro não-dígito
+        // (a aspa de fechamento, quando houver).
         static bool TryReadLong(string body, int start, int end, string marker, out long value) {
             value = 0;
             int i = body.IndexOf(marker, start, end - start, StringComparison.Ordinal);
             if (i < 0) return false;
             i += marker.Length;
-            while (i < end && (body[i] == ' ' || body[i] == '\t')) i++;
+            while (i < end && (body[i] == ' ' || body[i] == '\t' || body[i] == '\r' || body[i] == '\n')) i++;
+            if (i < end && body[i] == '"') i++; // valor entre aspas: "123"
             long acc = 0;
             bool any = false;
             while (i < end && body[i] >= '0' && body[i] <= '9') {
