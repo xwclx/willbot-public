@@ -640,6 +640,140 @@ class LicenseSmoke {
                 Console.WriteLine("[OK] resposta real KeyAuth (expiry string + MENSAL) -> Active + Premium");
             }
 
+            // 36) Tier FREE com lifetime: expiry "0" ou AUSENTE -> Active +
+            // IsFreeTier, sem premium, sentinel gravado no cache (nunca
+            // fail-closed nem AddYears(1)).
+            {
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app"; LicenseConfig.FreeKey = "FREE-KEY";
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
+                // (a) expiry "0" (1970-01-01 = unix epoch 0, o que o KeyAuth
+                // devolve para chave lifetime)
+                server.Expiry = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                server.SessionId = "sess-lt0";
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.TryLogin("free0@example.com", "senha", out msg), "login FREE expiry 0 deveria autenticar: " + msg);
+                Need(gate.State == LicenseState.Active && gate.IsAuthenticated && gate.IsFreeTier && !gate.IsPremium,
+                     "FREE expiry 0 -> Active + IsFreeTier, sem premium");
+                Need(store.Data != null && store.Data.ExpiryTicks == LicenseGate.LifetimeExpiryTicks,
+                     "FREE expiry 0 -> sentinel lifetime gravado no cache");
+                // (a2) expiry ausente
+                server.Expiry = null;
+                server.SessionId = "sess-ltnull";
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.TryLogin("freenn@example.com", "senha", out msg), "login FREE sem expiry deveria autenticar: " + msg);
+                Need(gate.State == LicenseState.Active && gate.IsFreeTier && !gate.IsPremium,
+                     "FREE sem expiry -> Active + IsFreeTier, sem premium");
+                Need(store.Data != null && store.Data.ExpiryTicks == LicenseGate.LifetimeExpiryTicks,
+                     "FREE sem expiry -> sentinel lifetime gravado no cache");
+                Console.WriteLine("[OK] FREE lifetime (expiry 0 ou ausente) -> Active + IsFreeTier, sem premium, sentinel no cache");
+            }
+
+            // 37) Tier FREE com expiry NORMAL (365 dias) continua com expiração
+            // real: Active hoje, mas NÃO lifetime — expira após 365 dias.
+            {
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
+                server.Expiry = t.AddDays(365);
+                server.SessionId = "sess-free365";
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.TryLogin("free365@example.com", "senha", out msg), "login FREE expiry 365 deveria autenticar: " + msg);
+                Need(gate.State == LicenseState.Active && gate.IsFreeTier && !gate.IsPremium,
+                     "FREE expiry 365 -> Active + Free, sem premium");
+                Need(store.Data != null && store.Data.ExpiryTicks != LicenseGate.LifetimeExpiryTicks,
+                     "FREE expiry 365 -> NÃO usa sentinel lifetime");
+                clock.Value = t;
+                Need(gate.Evaluate() == LicenseState.Active, "FREE expiry 365 no presente -> Active");
+                clock.Value = t.AddDays(400);
+                Need(gate.Evaluate() == LicenseState.Expired, "FREE expiry 365 após 400 dias -> Expired (não lifetime)");
+                Console.WriteLine("[OK] FREE expiry 365 -> Active; expira após 365 (não lifetime)");
+            }
+
+            // 38) Subscrição PAGA (MENSAL) com expiry AUSENTE -> recusado
+            // (fail-closed), mesmo com success=true do servidor. Sem cache.
+            {
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.SubscriptionName = "MENSAL"; server.SubscriptionLevel = 2;
+                server.Expiry = null; server.SessionId = "sess-mnull";
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(!gate.TryLogin("paynull@example.com", "senha", out msg), "MENSAL sem expiry não deveria autenticar");
+                Need(gate.State == LicenseState.NotActivated && !gate.IsPremium, "MENSAL sem expiry -> NotActivated/sem premium");
+                Need(store.Data == null, "MENSAL sem expiry não salva cache");
+                Console.WriteLine("[OK] MENSAL expiry ausente -> recusado (fail-closed)");
+            }
+
+            // 39) Subscrição PAGA (MENSAL) com expiry 0 (1970) -> recusado
+            // (fail-closed) no login E na ativação de chave. Nunca salva cache.
+            {
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.SubscriptionName = "MENSAL"; server.SubscriptionLevel = 2;
+                server.Expiry = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                server.SessionId = "sess-m0";
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(!gate.TryLogin("pay0@example.com", "senha", out msg), "MENSAL expiry 0 não deveria autenticar: " + msg);
+                Need(gate.State == LicenseState.NotActivated && !gate.IsPremium, "MENSAL expiry 0 -> NotActivated/sem premium");
+                Need(store.Data == null, "MENSAL expiry 0 não salva cache (login)");
+                store.Data = null;
+                Need(!gate.TryActivate("KEY-PAY0", out msg), "chave paga com expiry 0 não deveria ativar: " + msg);
+                Need(gate.State == LicenseState.NotActivated && store.Data == null,
+                     "chave paga expiry 0 -> NotActivated, sem cache (ativação)");
+                Console.WriteLine("[OK] MENSAL expiry 0 -> recusado no login e na ativação (fail-closed)");
+            }
+
+            // 40) FREE lifetime não expira nem entra em grace mesmo com o relógio
+            // avançado +10/+50 anos (simula nowProvider avançado).
+            {
+                server.Success = true; server.NetworkFault = false; server.Message = "ok";
+                server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
+                server.Expiry = null; server.SessionId = "sess-ltclock";
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.TryLogin("freelt@example.com", "senha", out msg), "login FREE lifetime p/ clock avançado: " + msg);
+                Need(store.Data != null && store.Data.ExpiryTicks == LicenseGate.LifetimeExpiryTicks,
+                     "sentinel lifetime gravado para teste de clock");
+                clock.Value = t.AddYears(10);
+                Need(gate.Evaluate() == LicenseState.Active, "FREE lifetime com clock +10 anos -> Active");
+                Need(gate.IsAuthenticated && gate.IsFreeTier && !gate.IsPremium,
+                     "FREE lifetime +10 anos -> autenticado, Free, sem premium");
+                Need(gate.ExpiryUtc.HasValue && gate.ExpiryUtc.Value.Ticks == LicenseGate.LifetimeExpiryTicks,
+                     "FREE lifetime -> ExpiryUtc reflete sentinel");
+                clock.Value = t.AddYears(50);
+                Need(gate.Evaluate() == LicenseState.Active, "FREE lifetime com clock +50 anos -> Active (nunca grace/expired)");
+                Console.WriteLine("[OK] FREE lifetime não expira com clock avançado (+10/+50 anos) -> Active");
+            }
+
+            // 41) KeyAuthClient real: "expiry":"0" vira 1970-01-01 UTC (o que o
+            // gate trata como lifetime p/ FREE) e "expiry":"9999999999" vira data
+            // muito futura.
+            {
+                System.Reflection.MethodInfo findExpiry = typeof(KeyAuthClient).GetMethod(
+                    "FindExpiryUtc",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                DateTime? expiryZero = (DateTime?)findExpiry.Invoke(null, new object[] { "{\"success\":true,\"expiry\":\"0\"}" });
+                Need(expiryZero.HasValue && expiryZero.Value == new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+                     "expiry \"0\" deveria virar 1970-01-01 UTC");
+                DateTime? expiryGiga = (DateTime?)findExpiry.Invoke(null, new object[] { "{\"success\":true,\"expiry\":\"9999999999\"}" });
+                Need(expiryGiga.HasValue && expiryGiga.Value > DateTime.UtcNow.AddYears(200),
+                     "expiry \"9999999999\" deveria ser data muito futura");
+                Console.WriteLine("[OK] KeyAuthClient parse: expiry \"0\" -> unix 0; expiry gigante -> futuro");
+            }
+
+            // 42) Cache local: PAGO com expiry 0 nunca é Active/Premium
+            // (fail-closed); FREE com sentinel lifetime permanece Active mesmo com
+            // lastContact antigo.
+            {
+                store.Data = Cache("hwid1", new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc), t, "K");
+                store.Data.SubscriptionName = "MENSAL"; store.Data.SubscriptionLevel = 2;
+                hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.Evaluate() != LicenseState.Active, "cache MENSAL expiry 0 -> não pode ser Active");
+                Need(!gate.IsPremium, "cache MENSAL expiry 0 -> sem premium");
+                store.Data = Cache("hwid1", new DateTime(LicenseGate.LifetimeExpiryTicks, DateTimeKind.Utc), t.AddYears(-5), "K");
+                store.Data.SubscriptionName = "FREE"; store.Data.SubscriptionLevel = 0;
+                hwid.Value = "hwid1"; clock.Value = t;
+                Need(gate.Evaluate() == LicenseState.Active && gate.IsFreeTier && !gate.IsPremium,
+                     "cache FREE sentinel + lastContact antigo -> Active (lifetime)");
+                Console.WriteLine("[OK] cache pago expiry 0 -> nunca Active; cache FREE sentinel -> Active sempre");
+            }
+
             Console.WriteLine("LICENSE SMOKE OK");
             return 0;
         } catch (Exception ex) {

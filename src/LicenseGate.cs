@@ -10,6 +10,18 @@ namespace UOPilotNew {
         public const int GraceDays = 3;
         public const string NotConfiguredMessage = "Licença não configurada. Preencha o arquivo de configuração KeyAuth.";
 
+        // Expirado "para sempre" (tier FREE com lifetime). A KeyAuth devolve
+        // "expiry":"0" ou ausente para chaves lifetime; para o tier Free (nome
+        // da subscrição contém "free") isso é LIFETIME — válido para sempre —
+        // porque a Edition Free só libera General/Debug/Hotkeys/STOP ALL (sem
+        // prejuízo monetário). Valor: 9999-01-01 00:00:00 UTC (longe de
+        // DateTime.MaxValue e seguro para ToLocalTime em qualquer fuso).
+        public const long LifetimeExpiryTicks = 3155063616000000000L;
+
+        // 1970-01-01 00:00:00 UTC (unix epoch) em ticks: limite abaixo do qual
+        // um expiry é considerado vazio/zero/muito pequeno (não é data real).
+        static readonly long UnixEpochTicks = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).Ticks;
+
         readonly ILicenseServer server;
         readonly IHwidProvider hwidProvider;
         readonly ILicenseStore store;
@@ -38,6 +50,44 @@ namespace UOPilotNew {
             return value; // Utc ou Unspecified são tratados como UTC
         }
 
+        // Tier pelo NOME da subscrição (Blocker B2): nome contém "free"
+        // (ignorando caixa/trim) -> Free; vazio/ausente -> Free (fail-safe);
+        // qualquer outro (MENSAL/PREMIUM/paga) -> paga (Premium). Não depende
+        // de autenticação nem faz rede.
+        static bool IsFreeTierName(string subName) {
+            if (string.IsNullOrEmpty(subName)) return true;
+            string name = subName.Trim();
+            if (name.Length == 0) return true;
+            return name.IndexOf("free", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Um expiry é "lifetime" quando é o sentinela, ou quando é
+        // vazio/zero/até o unix epoch (0/negativo/pré-1970 — a KeyAuth devolve
+        // "expiry":"0" ou ausente para chaves lifetime). Aplica-se SOMENTE ao
+        // tier Free; para subscrição paga isso é fail-closed (recusa).
+        static bool IsLifetimeExpiry(long expiryTicks) {
+            if (expiryTicks == LifetimeExpiryTicks) return true;
+            return expiryTicks <= UnixEpochTicks;
+        }
+
+        // Resolve a expiração devolvida pelo servidor:
+        //  - Free: expiry ausente/0/muito pequeno vira LIFETIME (sentinel),
+        //    válido para sempre — o tier gratuito não tem prejuízo monetário.
+        //  - Paga: exige expiry presente e acima do unix epoch; ausente/0/muito
+        //    pequeno -> false (fail-closed). Nunca concede 1 ano (fail-open).
+        static bool TryResolveExpiry(bool isFreeTier, DateTime? expiryUtc, out long expiryTicks) {
+            expiryTicks = 0;
+            if (!expiryUtc.HasValue || expiryUtc.Value.Ticks <= UnixEpochTicks) {
+                if (isFreeTier) {
+                    expiryTicks = LifetimeExpiryTicks;
+                    return true;
+                }
+                return false;
+            }
+            expiryTicks = expiryUtc.Value.Ticks;
+            return true;
+        }
+
         public LicenseState State { get; private set; }
         public DateTime? ExpiryUtc { get; private set; }
 
@@ -64,12 +114,7 @@ namespace UOPilotNew {
                 if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) return true;
                 if (!IsAuthenticated) return true;
                 LicenseCacheData cache = store.Load();
-                string sub = cache == null ? "" : cache.SubscriptionName;
-                if (string.IsNullOrEmpty(sub)) return true; // ausente/vazio -> Free (fail-safe)
-                string name = sub.Trim();
-                if (name.Length == 0) return true;
-                if (name.IndexOf("free", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-                return false;
+                return cache == null || IsFreeTierName(cache.SubscriptionName);
             }
         }
 
@@ -102,6 +147,22 @@ namespace UOPilotNew {
             }
             if (!string.Equals(cache.Hwid, hwidProvider.GetHwid(), StringComparison.Ordinal)) {
                 State = LicenseState.NotActivated; // chave usada em outro PC
+                return State;
+            }
+            // Tier FREE com expiração lifetime (sentinel gravado na ativação, ou
+            // 0/ausente vindo de cache legado): válido para sempre. Nunca entra
+            // em grace nem expira — a Edition Free só libera General/Debug/
+            // Hotkeys/STOP ALL (sem prejuízo monetário).
+            if (IsFreeTierName(cache.SubscriptionName) && IsLifetimeExpiry(cache.ExpiryTicks)) {
+                ExpiryUtc = new DateTime(LifetimeExpiryTicks, DateTimeKind.Utc);
+                State = LicenseState.Active;
+                return State;
+            }
+            // Subscrição paga (ou free com expiry real) com expiry <= unix epoch
+            // (0/ausente/muito pequeno): fail-closed — nunca concede estado ativo
+            // nem grace com data inválida.
+            if (cache.ExpiryTicks <= UnixEpochTicks) {
+                State = LicenseState.Expired;
                 return State;
             }
             DateTime expiry = new DateTime(cache.ExpiryTicks, DateTimeKind.Utc);
@@ -156,29 +217,31 @@ namespace UOPilotNew {
                 return false;
             }
             if (result.Success) {
-                // success=true exige expiração presente. O expiry da KeyAuth é
-                // unix epoch (UTC); interpretamos o valor como UTC pelo Ticks,
-                // independente do Kind que o servidor tenha devolvido.
-                if (!result.ExpiryUtc.HasValue) {
-                    // Resposta "válida" sem expiry: falha fechada. NUNCA concede
-                    // 1 ano (fail-open). Não salva cache, não concede Premium.
+                // O expiry da KeyAuth é unix epoch (UTC); interpretamos o valor
+                // como UTC pelo Ticks, independente do Kind do servidor. Para o
+                // tier FREE um expiry ausente/0/muito pequeno vira LIFETIME
+                // (sentinel); para subscrição paga isso é fail-closed (recusa).
+                long expiryTicks;
+                if (!TryResolveExpiry(IsFreeTierName(result.SubscriptionName), result.ExpiryUtc, out expiryTicks)) {
+                    // Resposta "válida" sem expiry real (ausente/0/muito pequeno)
+                    // em subscrição PAGA: falha fechada. NUNCA concede 1 ano
+                    // (fail-open). Não salva cache, não concede Premium.
                     State = LicenseState.NotActivated;
                     ExpiryUtc = null;
                     message = "Resposta inválida do servidor — tente novamente";
                     return false;
                 }
                 DateTime now = NormalizeUtc(nowProvider());
-                DateTime expiry = new DateTime(result.ExpiryUtc.Value.Ticks, DateTimeKind.Utc);
                 LicenseCacheData data = new LicenseCacheData();
                 data.Key = key;
                 data.Hwid = hwid;
-                data.ExpiryTicks = expiry.Ticks;
+                data.ExpiryTicks = expiryTicks;
                 data.LastContactTicks = now.Ticks;
                 data.SubscriptionName = result.SubscriptionName;
                 data.SubscriptionLevel = result.SubscriptionLevel;
                 store.Save(data);
                 State = LicenseState.Active;
-                ExpiryUtc = expiry;
+                ExpiryUtc = new DateTime(expiryTicks, DateTimeKind.Utc);
                 message = "Licença ativada com sucesso";
                 return true;
             }
@@ -247,20 +310,21 @@ namespace UOPilotNew {
                 return false;
             }
             if (result.Success) {
-                // success=true exige expiração presente (mesmo fail-closed do
-                // TryActivate: nunca concede Premium sem expiry).
-                if (!result.ExpiryUtc.HasValue) {
+                // Mesmo fail-closed do TryActivate: subscrição PAGA exige expiry
+                // real (ausente/0/muito pequeno recusa). Tier FREE com expiry
+                // ausente/0 vira LIFETIME (sentinel) — nunca concede 1 ano.
+                long expiryTicks;
+                if (!TryResolveExpiry(IsFreeTierName(result.SubscriptionName), result.ExpiryUtc, out expiryTicks)) {
                     State = LicenseState.NotActivated;
                     ExpiryUtc = null;
                     message = "Resposta inválida do servidor — tente novamente";
                     return false;
                 }
                 DateTime now = NormalizeUtc(nowProvider());
-                DateTime expiry = new DateTime(result.ExpiryUtc.Value.Ticks, DateTimeKind.Utc);
                 LicenseCacheData data = new LicenseCacheData();
                 data.Key = ""; // modo conta não guarda chave de ativação
                 data.Hwid = hwid;
-                data.ExpiryTicks = expiry.Ticks;
+                data.ExpiryTicks = expiryTicks;
                 data.LastContactTicks = now.Ticks;
                 data.AuthMode = "account";
                 data.Email = email;          // somente exibição
@@ -269,7 +333,7 @@ namespace UOPilotNew {
                 data.SubscriptionLevel = result.SubscriptionLevel;
                 store.Save(data);
                 State = LicenseState.Active;
-                ExpiryUtc = expiry;
+                ExpiryUtc = new DateTime(expiryTicks, DateTimeKind.Utc);
                 message = isRegister ? "Conta criada com sucesso" : "Login realizado com sucesso";
                 return true;
             }
@@ -365,8 +429,11 @@ namespace UOPilotNew {
                 return false;
             }
             if (result.Success) {
-                if (!result.ExpiryUtc.HasValue) {
-                    // Fail-closed: resposta sem expiry não renova nada.
+                // Mesma regra de ativação/login: FREE com expiry ausente/0 vira
+                // LIFETIME (sentinel); PAGA sem expiry real é fail-closed.
+                long expiryTicks;
+                if (!TryResolveExpiry(IsFreeTierName(result.SubscriptionName), result.ExpiryUtc, out expiryTicks)) {
+                    // Fail-closed: resposta sem expiry real não renova nada.
                     State = LicenseState.NotActivated;
                     ExpiryUtc = null;
                     message = "Resposta inválida do servidor — tente novamente";
@@ -374,7 +441,7 @@ namespace UOPilotNew {
                 }
                 DateTime now = NormalizeUtc(nowProvider());
                 cache.LastContactTicks = now.Ticks;
-                cache.ExpiryTicks = new DateTime(result.ExpiryUtc.Value.Ticks, DateTimeKind.Utc).Ticks;
+                cache.ExpiryTicks = expiryTicks;
                 if (!string.IsNullOrEmpty(result.SessionId)) cache.SessionId = result.SessionId;
                 // A revalidação também pode atualizar o nível/subscrição (ex. a
                 // conta foi promovida a paga ou caiu para FREE no servidor).

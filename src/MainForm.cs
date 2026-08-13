@@ -548,7 +548,12 @@ namespace UOPilotNew {
         void LogLicenseStatus(){
             if(licenseProvider==null)return;
             LicenseGate gate=licenseProvider.Gate;
-            string when=gate.ExpiryUtc.HasValue?" — expira em "+gate.ExpiryUtc.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm"):"";
+            string when="";
+            if(gate.ExpiryUtc.HasValue){
+                when=gate.ExpiryUtc.Value.Ticks==LicenseGate.LifetimeExpiryTicks
+                    ?" — expiração vitalícia (FREE lifetime)"
+                    :" — expira em "+gate.ExpiryUtc.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm");
+            }
             string account=gate.HasAccountSession?" — Conta: "+gate.AccountEmail:"";
             switch(gate.State){
                 case LicenseState.Active:

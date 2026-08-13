@@ -2,7 +2,7 @@
 
 > Arquivo de continuidade: em uma nova conversa, leia este arquivo antes de alterar o projeto.
 > Versao final atualizada em 2026-08-12.
-> Estado atual: v17 (KeyAuth + conta por e-mail/senha) / app v1.0 com modelo comercial FREE/Premium; schema de configuracao permanece v12.
+> Estado atual: v18 (login obrigatorio na abertura - Opcao A) / app v1.0 com modelo comercial FREE/Premium; schema de configuracao permanece v12.
 
 ## Projeto
 
@@ -15,7 +15,8 @@ Willbot e um bot WinForms para o cliente DeusOld, com leitura de Vida/Mana e aut
 
 ## Comandos
 
-- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1`
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1` (producao: `build\UOPilotNew.exe`)
+- `powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Smoke` ou `build-smoke.ps1` (testes: `build\UOPilotNew.smoke.exe`)
 - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File smoke.ps1`
 
 O aceite exige build sem warnings e todos os smokes verdes.
@@ -72,6 +73,18 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - Testes: `LicenseSmoke` com **28 casos** (15–28 cobrem conta: register/login, senha errada, chave invalida, cache account, retrocompatibilidade, relogin por sessao, traducao PT-BR e "senha nunca vaza") e `MainFormSecuritySmoke` validando LoginForm, caminhos de conta e o menu.
 - **Pendencia nao-bloqueante**: `TryRefreshSession` esta pronto e testado, mas **nao esta ligado** ao timer de reavaliacao periodica (local sobre o cache) — revogacao/exclusao de conta no servidor durante a sessao so e percebida em novo login/refresh manual.
 - Fechamento documentado em `.maestro/2026-08-12-willbot-login/implementation-diamond/` (SHIP).
+
+## Login obrigatorio na abertura - Opcao A (v18)
+
+- **Pedido do usuario**: login **obrigatorio** na abertura (nao ha como pular; fechar a janela de login **fecha o programa**), chave gratis **embutida** (`FreeKey` — o cliente so digita e-mail e senha no `Criar conta`), distincao Free vs Premium pelo **nivel/nome da subscricao KeyAuth** (`FREE` → General/Debug/Hotkeys/STOP ALL; paga → Premium), ativacao por chave paga preservada e plano KeyAuth **Developer (10.000 usuarios)**.
+- **Startup gate** (`src\MainForm.cs`): campo `mandatoryLoginEnabled=true` (sempre ligado em producao) e `RequireLoginIfNeeded()` chamado de `OnShown` — avaliacao **local** (`licenseProvider.Gate.IsAuthenticated` le o cache, sem rede). Sem sessao/ativacao valida, abre `LoginForm` modal; `OK` libera o uso; fechar/cancelar (`Application.Exit` + `Close`) fecha o programa. No-op com provider fake (`licenseProvider==null`) e no bypass de smoke.
+- **FreeKey embutida** (`src\LicenseConfig.cs` + `build.ps1`): `LicenseConfig.FreeKey` preenchida pela geracao de `src\LicenseConfig.g.cs` a partir de `assets\keyauth.config.txt` (chave `FREEEKEY`/`FREEKEY`, git-ignored, mesma regra de `ownerid`/`appname`). `LoginForm` (`Criar conta`) pre-preenche o campo de chave com o `FreeKey` e o deixa **`ReadOnly`** — o cliente digita somente e-mail e senha.
+- **FreeKey vazio = cadastro free bloqueado**: `LicenseGate.AuthenticateAccount` (ramo register) com `FreeKey` vazio → `NotActivated`, mensagem **"Chave gratuita nao configurada"**, sem rede e sem cache; `LoginForm` e `build.ps1` exibem aviso claro. O cadastro free volta a funcionar quando o **dono criar a chave `FREE` no painel KeyAuth** e preencher a configuracao (e recompilar).
+- **Distincao pelo NOME da subscricao (Blocker B2)** (`src\LicenseGate.cs`): `IsFreeTier` decide por `cache.SubscriptionName` — vazio/ausente → Free (fail-safe), contem "free" (ignorando caixa/trim) → Free, qualquer outro nome (`MENSAL`/`PREMIUM`/paga) → Premium. `SubscriptionLevel` e persistido por compatibilidade mas **nao participa** da decisao (a API nao devolve "level"). `KeyAuthPlanProvider.Refresh` concede Premium apenas com `IsAuthenticated && CurrentEdition==Premium`.
+- **Expiry string/número (Blocker B1)** (`src\LicenseClient.cs`): `TryReadLong`/`FindExpiryUtc` aceitam `"expiry":"123"` e `expiry:123` com a mesma data UTC (a API real devolve string); preferem o expiry de `info.subscriptions`; conversao unix seconds → DateTime UTC manual (sem `FromUnixTimeSeconds` no .NET 4).
+- **Dois executaveis (Blocker B3)** (`build.ps1`/`build-smoke.ps1`/`src\Program.cs`): producao (`build.ps1` sem `-Smoke`) gera `build\UOPilotNew.exe` **sem** `/define:SMOKE` — sem construtor de bypass de login e `--smoke-ui` **fecha/ignora** (retorna sem abrir o app); smoke (`build.ps1 -Smoke` ou `build-smoke.ps1`) gera `build\UOPilotNew.smoke.exe` com `/define:SMOKE` (bypass + `--smoke-ui` apenas para testes). `smoke.ps1` valida que producao nao honra `--smoke-ui` (exit 0 sem metricas/screenshots).
+- Testes: `LicenseSmoke` com **35 casos** (26–35 novos: FREE/MENSAL por login e por chave, nome ausente → Free, conta FREE expirada, register sem `FreeKey` bloqueado, parse de subscriptions, B1 string/número, B2 por nome, resposta real do KeyAuth) e `MainFormSecuritySmoke` com o **bloco Opcao A/B3** (campo `mandatoryLoginEnabled`, `RequireLoginIfNeeded` presente, construtor de bypass **ausente** na producao, provider fake anula o login, `LicenseGate.IsAuthenticated/CurrentEdition/IsFreeTier`); suite completa 100% verde.
+- Fechamento documentado em `.maestro/2026-08-12-willbot-mandatory-login/implementation-diamond/` (SHIP).
 
 ## Estado final entregue
 
@@ -237,8 +250,9 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - Gate comercial FREE/Premium: `EditionGateSmoke` e `MainFormSecuritySmoke` (edicao FREE/Premium e bloqueio de starts) verdes; build e repositorio limpos.
 - KeyAuth v16: `LicenseSmoke` com 14 casos verde e `MainFormSecuritySmoke` validando o botao `Ativar chave` nas paginas bloqueadas e o timer de reavaliacao de 60s; suite completa 100% verde.
 - Conta Willbot v17: `LicenseSmoke` com **28 casos** verde (register/login, cache account, retrocompatibilidade, relogin por sessao, senha nunca vaza) e `MainFormSecuritySmoke` validando LoginForm (abas Entrar/Criar conta, senha mascarada), menu `Sair da conta` e o botao `Ativar chave` com 3 opcoes; suite completa 100% verde.
+- Login obrigatorio v18 (Opcao A): `LicenseSmoke` com **35 casos** verde (FREE/MENSAL por nome da subscricao, B1 expiry string/número, B2 tier por nome, register sem `FreeKey` bloqueado, resposta real do KeyAuth) e `MainFormSecuritySmoke` validando o bloco Opcao A/B3 (startup gate, sem construtor de bypass na producao, `--smoke-ui` fechando em producao); builds de producao (`build\UOPilotNew.exe`) e smoke (`build\UOPilotNew.smoke.exe` via `build.ps1 -Smoke`/`build-smoke.ps1`) gerados e suite completa 100% verde.
 - Marca v15: logo do header (`Willbot.Icons.Logo` via `HeaderLogoPanel`, 51x34 em 320, fallback textual) e icone da janela/taskbar/executavel (`Willbot.Icons.AppIcon` + `/win32icon:app.ico` via `Form.Icon` com dispose) validados no `MainFormSecuritySmoke`; smokes verdes e QA em `assets\qa-v15\`.
-- Documentacao do fechamento: `.maestro/2026-08-12-tactile-controls-runtime/implementation-diamond/`, `.maestro/2026-08-12-willbot-commercial/implementation-diamond/`, `.maestro/2026-08-12-willbot-icons/implementation-diamond/` (v14 icones embutidos), `.maestro/2026-08-12-willbot-logo-icon/implementation-diamond/` (v15 logo + icone), `.maestro/2026-08-12-willbot-keyauth/implementation-diamond/` (v16 KeyAuth) e `.maestro/2026-08-12-willbot-login/implementation-diamond/` (v17 conta por e-mail/senha).
+- Documentacao do fechamento: `.maestro/2026-08-12-tactile-controls-runtime/implementation-diamond/`, `.maestro/2026-08-12-willbot-commercial/implementation-diamond/`, `.maestro/2026-08-12-willbot-icons/implementation-diamond/` (v14 icones embutidos), `.maestro/2026-08-12-willbot-logo-icon/implementation-diamond/` (v15 logo + icone), `.maestro/2026-08-12-willbot-keyauth/implementation-diamond/` (v16 KeyAuth), `.maestro/2026-08-12-willbot-login/implementation-diamond/` (v17 conta por e-mail/senha) e `.maestro/2026-08-12-willbot-mandatory-login/implementation-diamond/` (v18 login obrigatorio - Opcao A).
 
 ## Pendencias manuais nao bloqueantes
 
@@ -247,6 +261,7 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - Executar teste do Monk contra criatura real, incluindo Stop/Retomar no sangue.
 - KeyAuth v16: integrar a leitura de `assets\keyauth.config.txt` no build (ou runtime) a partir do template `keyauth.config.txt.example`; calibrar a janela de `OfflineGrace` (hoje `GraceDays=3`); definir o fluxo de renovacao de chave (30 dias) e vincular ao plano do site; avaliar `check` online periodico (hoje a reavaliacao e local sobre o cache).
 - Conta Willbot v17: ligar `TryRefreshSession` ao timer de reavaliacao periodica (ou a um `check` periodico online) para perceber revogacao/exclusao de conta no servidor durante a sessao — hoje `TryRefreshSession` esta pronto e testado, mas nao ligado; definir o fluxo comercial de "esqueci a senha" e de troca de HWID para contas.
+- Login obrigatorio v18: criar a chave **`FREE` no painel KeyAuth** e preencher `assets\keyauth.config.txt` (`FREEEKEY=...`) antes de distribuir — com `FreeKey` vazio o cadastro free fica bloqueado; validar no painel a semantica do `FreeKey` unico compartilhado (HWID/capacidade do plano Developer de 10.000 usuarios) e renovar/exaurir conforme a base; o `--smoke-ui` so existe no `UOPilotNew.smoke.exe` (nunca distribuir o smoke como producao).
 - Criar o site (recomendacao: Carrd/similar) usando `site-plan.md`; certificado digital apos o primeiro cliente.
 
 ## Preferencias de trabalho
