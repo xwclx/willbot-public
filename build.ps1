@@ -73,7 +73,8 @@ if ($ownerId.Length -gt 0 -or $appName.Length -gt 0 -or $freeKey.Length -gt 0 -o
 $src = @('Program.cs','Native.cs','Model.cs','PlanProvider.cs','LicenseConfig.cs','LicenseHwid.cs','LicenseClient.cs','LicenseCache.cs','LicenseGate.cs','KeyAuthPlanProvider.cs','ActivationForm.cs','LoginForm.cs','GlobalHotkeyManager.cs','HotkeyCaptureCoordinator.cs','AutomationSupervisor.cs','HealRuleEvaluator.cs','AutomationCoordinator.cs','InputCoordinator.cs','SpellInputController.cs','AutoFishingController.cs','TrainerInputController.cs','PushLootController.cs','SlimeTrainerController.cs','BattleListDetector.cs','BattleListVision.cs','MonkTrainerController.cs','GeneralController.cs','BarNumberReader.cs','BarReader.cs','BarDetector.cs','ClientSelectionOverlay.cs','PointSelectionOverlay.cs','MainForm.cs') | ForEach-Object { Join-Path $root ('src\' + $_) }
 if (Test-Path -LiteralPath $licenseGenPath) { $src += $licenseGenPath }
 # Ícones de navegação e marca embutidos como recursos manifest
-# (gerados por assets\build-icons.ps1 e assets\build-appicon.ps1).
+# (gerados por assets\build-icons.ps1, assets\build-appicon.ps1 e
+# assets\build-titlebar.ps1).
 $embeddedDir = Join-Path $root 'assets\embedded'
 $resourceDefs = @(
     @{ File='general.png';      Res='Willbot.Icons.General' },
@@ -84,12 +85,13 @@ $resourceDefs = @(
     @{ File='debug.png';        Res='Willbot.Icons.Debug' },
     @{ File='hotkeys.png';      Res='Willbot.Icons.Hotkeys' },
     @{ File='logo-willbot.png'; Res='Willbot.Icons.Logo' },
+    @{ File='titlebar.png';     Res='Willbot.Icons.TitleBar' },
     @{ File='app.ico';          Res='Willbot.Icons.AppIcon' }
 )
 $resArgs = @()
 foreach ($rd in $resourceDefs) {
     $resPath = Join-Path $embeddedDir $rd.File
-    if (!(Test-Path -LiteralPath $resPath)) { throw "Ícone embutido ausente: $resPath (rode assets\build-icons.ps1 e assets\build-appicon.ps1)." }
+    if (!(Test-Path -LiteralPath $resPath)) { throw "Ícone embutido ausente: $resPath (rode assets\build-icons.ps1, assets\build-appicon.ps1 e assets\build-titlebar.ps1)." }
     $resArgs += ('/resource:' + $resPath + ',' + $rd.Res)
 }
 $appIconPath = Join-Path $embeddedDir 'app.ico'

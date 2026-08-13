@@ -10,7 +10,32 @@ namespace UOPilotNew {
         // o build de produção (build.ps1 sem -Smoke) não define SMOKE e este
         // bloco é removido na compilação.
         sealed class SmokeHotkeyPlatform:IGlobalHotkeyPlatform {public bool Register(IntPtr h,int id,int modifiers,int key){return true;}public bool Unregister(IntPtr h,int id){return true;}public int LastError{get{return 0;}}}
-        static void Capture(MainForm form,string path){using(Bitmap image=new Bitmap(form.Width,form.Height)){form.DrawToBitmap(image,new Rectangle(Point.Empty,form.Size));image.Save(path,System.Drawing.Imaging.ImageFormat.Png);}}
+        static void Capture(MainForm form,string path){
+            using(Bitmap image=new Bitmap(form.Width,form.Height)){
+                form.DrawToBitmap(image,new Rectangle(Point.Empty,form.Size));
+                // Respeita a Region recortada do topo: fora da silhueta o pixel
+                // vira transparente (alpha=0) para a screenshot mostrar o recorte.
+                // A Region do Form é em coords do CLIENTE; o bitmap é em coords da
+                // JANELA, então desloca a Region pelo deslocamento do cliente.
+                Region region=form.Region;
+                if(region!=null){
+                    Rectangle formRect=form.Bounds;
+                    Rectangle clientScreen=form.RectangleToScreen(form.ClientRectangle);
+                    int ox=clientScreen.Left-formRect.Left,oy=clientScreen.Top-formRect.Top;
+                    using(Graphics g=Graphics.FromImage(image)){
+                        Region outside=new Region(new Rectangle(0,0,image.Width,image.Height));
+                        Region shifted=region.Clone();
+                        shifted.Translate(ox,oy);
+                        outside.Exclude(shifted);
+                        g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                        using(SolidBrush clear=new SolidBrush(Color.Transparent))g.FillRegion(clear,outside);
+                        shifted.Dispose();
+                        outside.Dispose();
+                    }
+                }
+                image.Save(path,System.Drawing.Imaging.ImageFormat.Png);
+            }
+        }
 #endif
         [STAThread]
         static void Main(string[] args) {

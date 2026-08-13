@@ -13,6 +13,39 @@ class MainFormSecuritySmoke {
     static int TextCount(Control root,string text){int n=0;foreach(Control c in All(root))if(String.Equals(c.Text,text,StringComparison.OrdinalIgnoreCase))n++;return n;}
     static bool HasText(Control root,string text){foreach(Control c in All(root))if(c.Text.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0)return true;return false;}
     static T Field<T>(Type type,object instance,string name,BindingFlags flags) where T:class {FieldInfo f=type.GetField(name,flags);Need(f!=null,"campo esperado ausente: "+name);return f.GetValue(instance) as T;}
+    // Primeiro ponto da faixa do título que pertence à Region da janela e não
+    // está sobre os botões (área opaca: arrastável/HTCAPTION). Evita a faixa de
+    // borda de resize (HTTOP/HTLEFT...) que tem prioridade no hit-test.
+    static Point FindOpaqueTopPoint(Form form,Control[] buttons){
+        int e=EdgePx(form);
+        for(int y=e+4;y<64&&y<form.ClientSize.Height;y+=2){
+            for(int x=e+4;x<form.ClientSize.Width-e-4;x+=3){
+                if(!form.Region.IsVisible(x,y))continue;
+                Point sp=form.PointToScreen(new Point(x,y));
+                bool over=false;foreach(Control b in buttons){if(b!=null&&b.Visible){Rectangle br=b.RectangleToScreen(b.ClientRectangle);if(br.Contains(sp)){over=true;break;}}}
+                if(over)continue;
+                return sp;
+            }
+        }
+        return Point.Empty;
+    }
+    // Primeiro ponto da faixa do título que NÃO pertence à Region da janela
+    // (transparente/recortado: não captura clique) e também não está na borda
+    // de resize.
+    static Point FindTransparentTopPoint(Form form,Control[] buttons){
+        int e=EdgePx(form);
+        for(int y=e+4;y<64&&y<form.ClientSize.Height;y+=2){
+            for(int x=e+4;x<form.ClientSize.Width-e-4;x+=3){
+                if(form.Region.IsVisible(x,y))continue;
+                Point sp=form.PointToScreen(new Point(x,y));
+                bool over=false;foreach(Control b in buttons){if(b!=null&&b.Visible){Rectangle br=b.RectangleToScreen(b.ClientRectangle);if(br.Contains(sp)){over=true;break;}}}
+                if(over)continue;
+                return sp;
+            }
+        }
+        return Point.Empty;
+    }
+    static int EdgePx(Form form){return Math.Max(4,form.DeviceDpi*8/96);}
     [STAThread]
     static int Main(string[] args){Form form=null;try{
         Assembly app=Assembly.LoadFrom(args[0]);Type main=app.GetType("UOPilotNew.MainForm",true);BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
@@ -39,7 +72,6 @@ class MainFormSecuritySmoke {
         // ---- WM_NCHITTEST (barra de título personalizada) via reflexão ----
         MethodInfo hitTest=main.GetMethod("TitleBarHitTest",BindingFlags.Instance|BindingFlags.NonPublic);
         Need(hitTest!=null,"TitleBarHitTest ausente (WM_NCHITTEST da barra de título)");
-        Control logoCtrl=Field<Control>(main,form,"headerLogo",hidden);
         Control menuBtn=null;foreach(Control c in All(form))if(c.GetType().Name=="ClassicMenuButton"){menuBtn=c;break;}
         Need(menuBtn!=null,"botão ⋮ ausente na barra de título");
         Control[] captionButtons=new Control[]{capMin,capMax,capClose};
@@ -49,42 +81,63 @@ class MainFormSecuritySmoke {
         }
         Point menuCenter=menuBtn.PointToScreen(new Point(menuBtn.Width/2,menuBtn.Height/2));
         Need((int)hitTest.Invoke(form,new object[]{menuCenter})==1,"NCHITTEST: menu ⋮ deveria devolver HTCLIENT");
-        Point logoCenter=logoCtrl.PointToScreen(new Point(logoCtrl.Width/2,logoCtrl.Height/2));
-        Need((int)hitTest.Invoke(form,new object[]{logoCenter})==2,"NCHITTEST: logo deveria devolver HTCAPTION (drag nativo)");
+        Point opaqueTop=FindOpaqueTopPoint(form,new Control[]{menuBtn,capMin,capMax,capClose});
+        Need(!opaqueTop.IsEmpty,"NCHITTEST: nenhum ponto opaco na barra de título para arrastar");
+        Need((int)hitTest.Invoke(form,new object[]{opaqueTop})==2,"NCHITTEST: área opaca do topo (silhueta do titlebar/perfil) deveria devolver HTCAPTION (drag nativo)");
+        Point transparentTop=FindTransparentTopPoint(form,new Control[]{menuBtn,capMin,capMax,capClose});
+        Need(!transparentTop.IsEmpty,"NCHITTEST: nenhum ponto transparente na barra de título");
+        Need((int)hitTest.Invoke(form,new object[]{transparentTop})==0,"NCHITTEST: área transparente do topo deveria devolver HTNOWHERE (sem captura de clique)");
         Point profileCenter=Field<Control>(main,form,"profileInfo",hidden).PointToScreen(new Point(50,20));
         Need((int)hitTest.Invoke(form,new object[]{profileCenter})==2,"NCHITTEST: perfil deveria devolver HTCAPTION (drag nativo)");
         Point content=form.PointToScreen(new Point(10,200));
         Need((int)hitTest.Invoke(form,new object[]{content})==1,"NCHITTEST: conteúdo abaixo do header deveria devolver HTCLIENT");
         Point leftEdge=form.PointToScreen(new Point(0,200));
         Need((int)hitTest.Invoke(form,new object[]{leftEdge})==10,"NCHITTEST: borda esquerda deveria devolver HTLEFT (resize)");
-        // Varredura v20: TODA a faixa do título vira HTCAPTION (drag nativo)
-        // exceto os botões (⋮ ─ ▢ ✕), que ficam HTCLIENT para o clique chegar
-        // aos controles. O fix v20 reenvia o WM_NCHITTEST dos painéis/rótulos
-        // do header ao MainForm — sem isso o Windows entrega o hit-test ao
-        // controle filho sob o cursor e o arrasto nunca dispara.
+        // Varredura v21: a barra é RECORTADA. Sobre a silhueta opaca do titlebar
+        // (e sobre perfil/faixa dos botões) vira HTCAPTION (drag nativo); os
+        // botões (⋮ ─ ▢ ✕) ficam HTCLIENT para o clique chegar aos controles;
+        // as áreas transparentes fora da silhueta devolvem HTNOWHERE (a janela
+        // não captura clique onde não há superfície visual). O fix v20 continua:
+        // o WM_NCHITTEST dos painéis/rótulos do header é reenviado ao MainForm,
+        // sem isso o Windows entrega o hit-test ao controle filho sob o cursor
+        // e o arrasto nunca dispara.
         Control[] interactive=new Control[]{menuBtn,capMin,capMax,capClose};
-        int dragSamples=0,buttonSamples=0;
+        int dragSamples=0,buttonSamples=0,transparentSamples=0;
         for(int y=12;y<44;y+=8){
             for(int x=10;x<form.ClientSize.Width-10;x+=8){
                 Point sp=form.PointToScreen(new Point(x,y));
                 bool overButton=false;foreach(Control b in interactive){Rectangle br=b.RectangleToScreen(b.ClientRectangle);if(br.Contains(sp)){overButton=true;break;}}
                 int ht=(int)hitTest.Invoke(form,new object[]{sp});
                 if(overButton){Need(ht==1,"NCHITTEST: varredura sobre botão deveria ser HTCLIENT em "+x+","+y+" (ht="+ht+")");buttonSamples++;}
-                else{Need(ht==2,"NCHITTEST: varredura da barra deveria ser HTCAPTION em "+x+","+y+" (ht="+ht+")");dragSamples++;}
+                else if(ht==2){dragSamples++;}
+                else if(ht==0){transparentSamples++;}
+                else{Need(false,"NCHITTEST: resultado inesperado "+ht+" em "+x+","+y);}
             }
         }
-        Need(dragSamples>30,"NCHITTEST: região de arrasto cobrindo pouco da barra (amostras="+dragSamples+")");
+        Need(dragSamples>10,"NCHITTEST: silhueta da barra deveria cobrir área de arrasto HTCAPTION (amostras="+dragSamples+")");
         Need(buttonSamples>0,"NCHITTEST: varredura não amostrou os botões da janela");
-        // Foto do Willbot como fundo da barra de título (v20): a logo embutida
-        // 96x64 é desenhada em "cover" preenchendo a faixa inteira.
+        Need(transparentSamples>10,"NCHITTEST: áreas transparentes do topo deveriam devolver HTNOWHERE (amostras="+transparentSamples+")");
+        // Titlebar recortado como fundo da barra (v21): o recurso
+        // Willbot.Icons.TitleBar (192x64, transparente, wordmark dourado) é
+        // desenhado em "contain" — a JANELA é recortada com a silhueta dele.
         form.Refresh();Application.DoEvents();
         Control titleBackground=Field<Control>(main,form,"titleBarBackground",hidden);
         Need(titleBackground!=null&&titleBackground.GetType().Name=="TitleBarBackgroundPanel","fundo da barra de título ausente");
         PropertyInfo logoDrawn=titleBackground.GetType().GetProperty("LogoBackgroundDrawn",BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic);
         Need(logoDrawn!=null,"TitleBarBackgroundPanel não expõe LogoBackgroundDrawn");
-        Need((bool)logoDrawn.GetValue(titleBackground,null),"foto do Willbot não desenhada no fundo da barra de título");
+        Need((bool)logoDrawn.GetValue(titleBackground,null),"titlebar não desenhado no fundo da barra de título");
         FieldInfo titleHeight=main.GetField("TitleBarHeight",BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static);
-        Need(titleHeight!=null&&(int)titleHeight.GetValue(null)>=46,"barra de título deveria ter >=46px para a foto respirar");
+        Need(titleHeight!=null&&(int)titleHeight.GetValue(null)>=46,"barra de título deveria ter >=46px para o titlebar respirar");
+        // v21: janela recortada com Region não-trivial — o topo segue a silhueta
+        // do titlebar (não é um retângulo com foto dentro).
+        Need(form.Region!=null,"janela sem Region recortada (topo recortado ausente)");
+        using(Graphics rg=form.CreateGraphics()){
+            RectangleF rb=form.Region.GetBounds(rg);
+            Need(rb.Width>0&&rb.Height>0&&rb.Width<=form.ClientSize.Width&&rb.Height<=form.ClientSize.Height,"Region da janela fora dos limites do cliente");
+        }
+        Need(!form.Region.IsVisible(0,0),"canto superior esquerdo deveria estar FORA da Region (topo recortado)");
+        Need(form.Region.IsVisible(10,Math.Min(200,form.ClientSize.Height-10)),"corpo da janela deveria estar DENTRO da Region (recorte quebrou o corpo)");
+        Need(form.Region.IsVisible(form.ClientSize.Width-1,0),"topo à direita (faixa de botões) deveria estar dentro da Region");
         Need(main.GetMethod("ToggleMaximize",hidden)!=null&&main.GetMethod("TitleBarHitTest",hidden)!=null,"WM_NCHITTEST/maximizar da barra de título ausentes");
         Need(main.GetField("status",hidden).GetValue(form)==null&&main.GetField("f12Help",hidden).GetValue(form)==null,"footer/status final legado ainda existe");
         Array nav=(Array)main.GetField("navigationButtons",hidden).GetValue(form);Panel[] pages=(Panel[])main.GetField("contentPanels",hidden).GetValue(form);Need(nav.Length==7&&pages.Length==7,"UI não possui 7 ClassicNavButton/páginas");
@@ -129,6 +182,20 @@ class MainFormSecuritySmoke {
                 // conteúdo dourado presente na área central
                 int logoContent=0;for(int py=logo.Height/4;py<3*logo.Height/4;py++)for(int px=logo.Width/4;px<3*logo.Width/4;px++)if(logo.GetPixel(px,py).A>128)logoContent++;
                 Need(logoContent>32,"logo do header sem conteúdo central");
+            }
+        }
+        // ---- Titlebar recortado (v21): silhueta do topo ----
+        Need(Array.IndexOf(manifestResources,"Willbot.Icons.TitleBar")>=0,"recurso de titlebar ausente: Willbot.Icons.TitleBar");
+        using(System.IO.Stream tbStream=app.GetManifestResourceStream("Willbot.Icons.TitleBar")){
+            Need(tbStream!=null,"recurso titlebar não decodifica stream");
+            using(Bitmap tb=new Bitmap(tbStream)){
+                Need(tb.PixelFormat==PixelFormat.Format32bppArgb,"titlebar deve ser Format32bppArgb");
+                Need(tb.Width>=128&&tb.Height>=48,"titlebar deve estar em grade >= 192x64");
+                Point[] border={new Point(0,0),new Point(tb.Width-1,0),new Point(0,tb.Height-1),new Point(tb.Width-1,tb.Height-1),new Point(tb.Width/2,0),new Point(tb.Width/2,tb.Height-1),new Point(0,tb.Height/2),new Point(tb.Width-1,tb.Height/2)};
+                int borderOpaque=0;foreach(Point p in border)if(tb.GetPixel(p.X,p.Y).A>=80)borderOpaque++;
+                Need(borderOpaque==0,"titlebar ainda possui borda opaca (silhueta precisa de margem transparente)");
+                int titlebarContent=0;for(int py=tb.Height/4;py<3*tb.Height/4;py++)for(int px=tb.Width/4;px<3*tb.Width/4;px++)if(tb.GetPixel(px,py).A>128)titlebarContent++;
+                Need(titlebarContent>32,"titlebar sem conteúdo central (wordmark ausente)");
             }
         }
         using(System.IO.Stream iconStream=app.GetManifestResourceStream("Willbot.Icons.AppIcon")){
@@ -292,8 +359,10 @@ class MainFormSecuritySmoke {
         MethodInfo select=main.GetMethod("SelectContentForSmoke",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);FieldInfo selected=main.GetField("selectedContentIndex",hidden);PropertyInfo activity=nav.GetValue(0).GetType().GetProperty("Activity",BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic);object before=activity.GetValue(nav.GetValue(0),null);select.Invoke(form,new object[]{4});Need((int)selected.GetValue(form)==4,"seleção de página falhou");Need(Object.Equals(before,activity.GetValue(nav.GetValue(0),null)),"seleção de página mudou active");
         form.Size=new Size(320,600);Application.DoEvents();Need(form.Width==320&&form.Height==600,"resize 320 falhou");
         // header v15: logo desenhada não pode estourar a área útil em 320
-        Control headerLogo=Field<Control>(main,form,"headerLogo",hidden);Need(headerLogo!=null&&headerLogo.Visible,"logo do header ausente/invisível");Need(headerLogo.Width>=40,"área da logo no header estreita demais em 320");
-        PropertyInfo drawnWidth=headerLogo.GetType().GetProperty("DrawnWidth",BindingFlags.Instance|BindingFlags.Public);Need(drawnWidth!=null,"HeaderLogoPanel não expõe DrawnWidth");int drawn=(int)drawnWidth.GetValue(headerLogo,null);Need(drawn>0&&drawn<=headerLogo.Width,"logo desenhada ("+drawn+"px) não cabe na área útil do header em 320 ("+headerLogo.Width+"px)");
+        Control headerLogo=Field<Control>(main,form,"headerLogo",hidden);Need(headerLogo!=null&&headerLogo.Visible,"área da logo do header ausente/invisível");Need(headerLogo.Width>=40,"área da logo no header estreita demais em 320");
+        // v21: a marca é o titlebar recortado desenhado no fundo (não mais o
+        // desenho do painel pequeno); o TitleBarBackgroundPanel + a Region já
+        // foram validados acima (LogoBackgroundDrawn true + topo recortado).
         form.Size=new Size(600,600);Application.DoEvents();Need(form.Width==600,"resize 600 falhou");
         // ---- Janela maximiza/restaura sem cobrir a taskbar (WM_GETMINMAXINFO) ----
         form.WindowState=FormWindowState.Maximized;Application.DoEvents();
