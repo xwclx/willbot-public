@@ -274,6 +274,50 @@ class MainFormSecuritySmoke {
         master.Checked=true;Application.DoEvents();
         Need((bool)main.GetField("masterEnabled",hidden).GetValue(form),"Heal master deve habilitar na versão Premium");
         Need(!(bool)main.GetField("running",hidden).GetValue(form),"sem geometria/perfil válido, Heal ainda não deve rodar");
-        Console.WriteLine("MAINFORM SECURITY SMOKE OK: contrato UI v12, edição FREE/Premium, bloqueio de starts e STOP ALL validados.");return 0;
+        // ---- Seletor de PERFIL na faixa operacional (ComboBox DropDownList) ----
+        ComboBox profileCombo=Field<ComboBox>(main,form,"profileCombo",hidden);
+        Need(profileCombo!=null&&profileCombo.DropDownStyle==ComboBoxStyle.DropDownList,"profileCombo ausente ou não é DropDownList");
+        Need(profileCombo.Visible&&profileCombo.Height>0,"profileCombo invisível/zero altura");
+        ComboBox attachComboField=Field<ComboBox>(main,form,"attachCombo",hidden);
+        Need(attachComboField!=null,"attachCombo ausente para comparar a faixa operacional");
+        Point attachBottom=attachComboField.PointToScreen(new Point(0,attachComboField.Height));
+        Point profileTop=profileCombo.PointToScreen(new Point(0,0));
+        Need(profileTop.Y>=attachBottom.Y-2,"profileCombo deveria ficar abaixo do attachCombo na faixa operacional");
+        Settings cfg2=(Settings)main.GetField("cfg",hidden).GetValue(form);Need(cfg2!=null,"cfg ausente para teste de perfil");
+        Profile alpha=Settings.CreateDefaultProfile("PerfilAlpha"),beta=Settings.CreateDefaultProfile("PerfilBeta");
+        alpha.Rules[0].HpThresholdPercent=40;beta.Rules[0].HpThresholdPercent=70;
+        cfg2.Profiles.Add(alpha);cfg2.Profiles.Add(beta);
+        main.GetMethod("PopulateProfileCombo",hidden).Invoke(form,null);Application.DoEvents();
+        Need(profileCombo.Items.Count>=3,"profileCombo deveria listar Default + 2 perfis");
+        int idxAlpha=-1,idxBeta=-1;for(int i=0;i<profileCombo.Items.Count;i++){string item=profileCombo.Items[i] as string;if(item!=null&&String.Equals(item,"PerfilAlpha",StringComparison.Ordinal))idxAlpha=i;if(item!=null&&String.Equals(item,"PerfilBeta",StringComparison.Ordinal))idxBeta=i;}
+        Need(idxAlpha>=0&&idxBeta>=0,"profileCombo não contém os perfis criados");
+        NumericUpDown[] threshold=(NumericUpDown[])main.GetField("threshold",hidden).GetValue(form);
+        Need(threshold.Length>=1&&threshold[0]!=null,"threshold ausente para validação de carga de perfil");
+        // Simula módulos ativos para validar que a troca para tudo (cleanup confirmado).
+        main.GetField("running",hidden).SetValue(form,true);
+        main.GetField("trainerRunning",hidden).SetValue(form,true);
+        main.GetField("fishingEnabled",hidden).SetValue(form,true);
+        main.GetField("slimeEnabled",hidden).SetValue(form,true);
+        main.GetField("monkEnabled",hidden).SetValue(form,true);
+        profileCombo.SelectedIndex=idxAlpha;Application.DoEvents();
+        Need(String.Equals(((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Name,"PerfilAlpha",StringComparison.Ordinal),"troca de perfil não aplicou PerfilAlpha");
+        Need(threshold[0].Value==40,"carga do PerfilAlpha não refletiu o threshold HP (esperado 40, atual "+threshold[0].Value+")");
+        Need(!(bool)main.GetField("running",hidden).GetValue(form)&&!(bool)main.GetField("trainerRunning",hidden).GetValue(form)&&!(bool)main.GetField("fishingEnabled",hidden).GetValue(form)&&!(bool)main.GetField("slimeEnabled",hidden).GetValue(form)&&!(bool)main.GetField("monkEnabled",hidden).GetValue(form),"troca de perfil não parou módulos ativos");
+        profileCombo.SelectedIndex=idxBeta;Application.DoEvents();
+        Need(String.Equals(((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Name,"PerfilBeta",StringComparison.Ordinal),"troca de perfil não aplicou PerfilBeta");
+        Need(threshold[0].Value==70,"carga do PerfilBeta não refletiu o threshold HP (esperado 70, atual "+threshold[0].Value+")");
+        // RefreshUi mantém a seleção do combo e o header reflete o perfil atual.
+        main.GetMethod("RefreshUi",hidden).Invoke(form,null);Application.DoEvents();
+        Need(String.Equals(profileCombo.SelectedItem as string,"PerfilBeta",StringComparison.Ordinal),"RefreshUi perdeu a seleção do profileCombo");
+        Need(String.Equals(((Label)main.GetField("profileInfo",hidden).GetValue(form)).Text,"PerfilBeta",StringComparison.Ordinal),"RefreshUi não refletiu o perfil no header");
+        // Troca de perfil não quebra o caminho de attach (recusa HWND zero sem crashar).
+        MethodInfo attachMethod=main.GetMethod("Attach",hidden);Need(attachMethod!=null,"Attach ausente");
+        bool attachResult=(bool)attachMethod.Invoke(form,new object[]{IntPtr.Zero});
+        Need(!attachResult,"Attach com HWND zero deveria ser recusado sem crashar");
+        Need(String.Equals(profileCombo.SelectedItem as string,"PerfilBeta",StringComparison.Ordinal),"attach recusado não deveria alterar a seleção do perfil");
+        // Trocar para o mesmo perfil é no-op seguro.
+        profileCombo.SelectedIndex=idxBeta;Application.DoEvents();
+        Need(String.Equals(((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Name,"PerfilBeta",StringComparison.Ordinal),"seleção do mesmo perfil deveria ser no-op");
+        Console.WriteLine("MAINFORM SECURITY SMOKE OK: contrato UI v12, edição FREE/Premium, bloqueio de starts, STOP ALL e seletor de PERFIL validados.");return 0;
     }catch(Exception ex){Console.Error.WriteLine("MAINFORM SECURITY FAIL: "+ex);return 1;}finally{if(form!=null)form.Dispose();}}
 }
