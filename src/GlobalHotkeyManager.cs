@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace UOPilotNew {
     public enum GlobalHotkeyAction { StopAll,PauseExceptHeal,PushLoot }
-    public enum GlobalHotkeyStatus { Registered,Disabled,Conflict,InternalConflict,Fault }
+    public enum GlobalHotkeyStatus { Registered,Disabled,Conflict,InternalConflict,Blocked,Fault }
     public delegate bool GlobalHotkeyBindingValidator(GlobalHotkeyAction action,GlobalHotkeyBinding binding,out string error);
     public interface IGlobalHotkeyPlatform {bool Register(IntPtr hwnd,int id,int modifiers,int key);bool Unregister(IntPtr hwnd,int id);int LastError{get;}}
     public sealed class NativeGlobalHotkeyPlatform:IGlobalHotkeyPlatform {public bool Register(IntPtr h,int id,int m,int k){return Native.RegisterHotKey(h,id,m,k);}public bool Unregister(IntPtr h,int id){return Native.UnregisterHotKey(h,id);}public int LastError{get{return Marshal.GetLastWin32Error();}}}
@@ -26,12 +26,22 @@ namespace UOPilotNew {
         public GlobalHotkeyBindingValidator Validator{get{return validator;}set{validator=value;}}
         public bool CleanupPending{get{return cleanupBlocked;}}public IntPtr ReceiverHandle{get{return hwnd;}}public int TrackedRegistrationCount{get{int n=0;foreach(Entry e in entries.Values)n+=(e.Active==null?0:1)+e.Extras.Count;return n;}}
         static int NativeModifiers(GlobalHotkeyModifiers m){int n=Native.MOD_NOREPEAT;if((m&GlobalHotkeyModifiers.Alt)!=0)n|=1;if((m&GlobalHotkeyModifiers.Ctrl)!=0)n|=2;if((m&GlobalHotkeyModifiers.Shift)!=0)n|=4;if((m&GlobalHotkeyModifiers.Win)!=0)n|=8;return n;}
+        // Segurança: hotkeys globais NUNCA podem capturar teclas de digitação sem
+        // modificador (letras, números e espaço). RegisterHotKey sem modificador
+        // rouba a tecla do sistema inteiro — o usuário deixa de digitar a tecla.
+        // F-keys e teclas especiais continuam permitidas sem modificador.
+        public static bool IsDangerousUnmodified(int vk){return (vk>=0x30&&vk<=0x39)||(vk>=0x41&&vk<=0x5A)||vk==0x20;}
+        public static bool IsDangerousUnmodifiedChord(int vk,GlobalHotkeyModifiers modifiers){return modifiers==GlobalHotkeyModifiers.None&&IsDangerousUnmodified(vk);}
+        public static string DangerousUnmodifiedReason{get{return "Tecla sem modificador captura o sistema — use Ctrl/Alt/Shift/Win + tecla";}}
+        public static bool IsValidGlobalHotkeyBinding(GlobalHotkeyBinding b,out string reason){reason="";if(b==null||!b.Enabled)return true;if(IsDangerousUnmodifiedChord(b.VirtualKey,b.Modifiers)){reason=DangerousUnmodifiedReason;return false;}return true;}
         public GlobalHotkeyBinding Binding(GlobalHotkeyAction a){return entries[a].Binding.Copy();}public GlobalHotkeyStatus Status(GlobalHotkeyAction a){return entries[a].Status;}
         public bool LoadBindingWithoutRegister(GlobalHotkeyAction action,GlobalHotkeyBinding value,out string error){
-            error="";if(disposed){error="manager encerrado";return false;}if(cleanupBlocked){error="cleanup de hotkey pendente";return false;}Entry e=entries[action];if(e.Active!=null||e.Extras.Count!=0){error="binding só pode ser carregado antes do registro";return false;}GlobalHotkeyBinding b=value==null?new GlobalHotkeyBinding():value.Copy();b.Normalize();e.Binding=b;e.Status=b.Enabled?GlobalHotkeyStatus.Fault:GlobalHotkeyStatus.Disabled;e.Latched=false;return true;
+            error="";if(disposed){error="manager encerrado";return false;}if(cleanupBlocked){error="cleanup de hotkey pendente";return false;}Entry e=entries[action];if(e.Active!=null||e.Extras.Count!=0){error="binding só pode ser carregado antes do registro";return false;}            GlobalHotkeyBinding b=value==null?new GlobalHotkeyBinding():value.Copy();b.Normalize();e.Binding=b;string safetyReason;bool safe=IsValidGlobalHotkeyBinding(b,out safetyReason);e.Status=b.Enabled?(safe?GlobalHotkeyStatus.Fault:GlobalHotkeyStatus.Blocked):GlobalHotkeyStatus.Disabled;e.Latched=false;return true;
         }
         public bool Apply(GlobalHotkeyAction action,GlobalHotkeyBinding value,out string error){
-            error="";if(disposed){error="manager encerrado";return false;}if(cleanupBlocked){error="cleanup de hotkey pendente; execute CleanupPendingRegistrations antes de alterar";return false;}GlobalHotkeyBinding b=value==null?new GlobalHotkeyBinding():value.Copy();b.Normalize();if(!b.Enabled)return DisablePreserving(action,b,out error);
+            error="";if(disposed){error="manager encerrado";return false;}if(cleanupBlocked){error="cleanup de hotkey pendente; execute CleanupPendingRegistrations antes de alterar";return false;}            GlobalHotkeyBinding b=value==null?new GlobalHotkeyBinding():value.Copy();b.Normalize();if(!b.Enabled)return DisablePreserving(action,b,out error);
+            string safetyReason;
+            if(!IsValidGlobalHotkeyBinding(b,out safetyReason)){error=safetyReason;return false;}
             if(validator!=null&&!validator(action,b,out error))return false;Entry e=entries[action];if(Same(e.Binding,b)&&e.Active!=null){e.Status=GlobalHotkeyStatus.Registered;return true;}if(hwnd==IntPtr.Zero){error="handle indisponível";return false;}
             int candidate=++nextId;if(!platform.Register(hwnd,candidate,NativeModifiers(b.Modifiers),b.VirtualKey)){int code=platform.LastError;error=(code==1409?"em uso":"falha ao registrar")+" (erro "+code+")";return false;}
             Registration proposed=new Registration(hwnd,candidate),old=e.Active;
@@ -56,6 +66,8 @@ namespace UOPilotNew {
             for(int i=0;i<Actions.Length;i++){
                 GlobalHotkeyAction action=Actions[i];Entry e=entries[action];
                 if(!e.Binding.Enabled){e.Status=GlobalHotkeyStatus.Disabled;continue;}
+                string safetyReason;
+                if(!IsValidGlobalHotkeyBinding(e.Binding,out safetyReason)){allOk=false;e.Status=GlobalHotkeyStatus.Blocked;AppendError(ref error,action+": "+safetyReason);if(e.Active!=null&&e.Active.Handle==newHandle){if(!platform.Unregister(e.Active.Handle,e.Active.Id)){cleanupBlocked=true;e.Status=GlobalHotkeyStatus.Fault;AppendError(ref error,action+": falha ao remover registro bloqueado (erro "+platform.LastError+")");}else e.Active=null;}continue;}
                 string validationError;
                 if(validator!=null&&!validator(action,e.Binding,out validationError)){
                     allOk=false;e.Status=GlobalHotkeyStatus.InternalConflict;AppendError(ref error,action+": conflito interno — "+validationError);
@@ -80,7 +92,7 @@ namespace UOPilotNew {
         public bool TryGetAction(int id,out GlobalHotkeyAction action){foreach(KeyValuePair<GlobalHotkeyAction,Entry> p in entries)if(p.Value.Active!=null&&p.Value.Active.Id==id){action=p.Key;return true;}action=GlobalHotkeyAction.StopAll;return false;}
         public bool HandleAction(GlobalHotkeyAction action){if(!entries.ContainsKey(action))return false;Raise(action);return true;}
         public bool HandleHotkey(int id){GlobalHotkeyAction action;if(!TryGetAction(id,out action))return false;return HandleAction(action);}
-        public bool ObserveKey(int vk,bool up,GlobalHotkeyModifiers physicalModifiers,bool injected){if(injected)return false;bool fired=false;foreach(KeyValuePair<GlobalHotkeyAction,Entry> p in entries){Entry e=p.Value;if(!e.Binding.Enabled||e.Active!=null||e.Status==GlobalHotkeyStatus.Conflict||e.Status==GlobalHotkeyStatus.InternalConflict)continue;if(vk!=e.Binding.VirtualKey)continue;if(up){e.Latched=false;continue;}if(e.Latched||physicalModifiers!=e.Binding.Modifiers)continue;e.Latched=true;Raise(p.Key);fired=true;}return fired;}
+        public bool ObserveKey(int vk,bool up,GlobalHotkeyModifiers physicalModifiers,bool injected){if(injected)return false;bool fired=false;foreach(KeyValuePair<GlobalHotkeyAction,Entry> p in entries){Entry e=p.Value;if(!e.Binding.Enabled||e.Active!=null||e.Status==GlobalHotkeyStatus.Conflict||e.Status==GlobalHotkeyStatus.InternalConflict||e.Status==GlobalHotkeyStatus.Blocked)continue;if(vk!=e.Binding.VirtualKey)continue;if(up){e.Latched=false;continue;}if(e.Latched||physicalModifiers!=e.Binding.Modifiers)continue;e.Latched=true;Raise(p.Key);fired=true;}return fired;}
         void Raise(GlobalHotkeyAction action){Func<GlobalHotkeyAction,bool> filter=TriggerFilter;if(filter!=null&&!filter(action))return;Action<GlobalHotkeyAction> h=Triggered;if(h!=null)try{h(action);}catch{}}
         static bool Same(GlobalHotkeyBinding a,GlobalHotkeyBinding b){return a.Enabled==b.Enabled&&a.VirtualKey==b.VirtualKey&&a.Modifiers==b.Modifiers;}
         public static string Format(GlobalHotkeyBinding b){if(b==null||b.VirtualKey==0)return "Sem hotkey";string s="";if((b.Modifiers&GlobalHotkeyModifiers.Ctrl)!=0)s+="Ctrl+";if((b.Modifiers&GlobalHotkeyModifiers.Alt)!=0)s+="Alt+";if((b.Modifiers&GlobalHotkeyModifiers.Shift)!=0)s+="Shift+";if((b.Modifiers&GlobalHotkeyModifiers.Win)!=0)s+="Win+";string key=GeneralController.KeyNameFor(b.VirtualKey);if(key.Length==0)key="VK "+b.VirtualKey;return s+key;}

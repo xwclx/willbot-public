@@ -115,6 +115,13 @@ $mainSecurityTest = Join-Path (Split-Path -Parent $prodApp) 'UOPilotNew.MainForm
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke MainForm/security falhou.' }
 & $mainSecurityTest $prodApp
 if ($LASTEXITCODE -ne 0) { throw 'Smoke MainForm/security falhou.' }
+# Segurança de hotkeys globais no MainForm: tecla de digitação sem modificador
+# (ex.: "1"/VK 0x31) é bloqueada na carga, no apply e no validate; Ctrl+1 ok.
+$dangerHotkeyTest = Join-Path (Split-Path -Parent $prodApp) 'UOPilotNew.MainFormDangerousHotkeySmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $dangerHotkeyTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll ("/r:" + $prodApp) (Join-Path $root 'tests\MainFormDangerousHotkeySmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke de hotkey perigosa falhou.' }
+& $dangerHotkeyTest $prodApp
+if ($LASTEXITCODE -ne 0) { throw 'Smoke de hotkey perigosa falhou.' }
 # Fallback local de hotkeys usa o bypass de login do build SMOKE (não existe em
 # produção; por isso o smoke exige o executável smoke).
 $localCaptureTest = Join-Path (Split-Path -Parent $smokeApp) 'UOPilotNew.MainFormLocalHotkeyFallbackSmoke.exe'
