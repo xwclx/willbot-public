@@ -19,6 +19,36 @@ class MainFormSecuritySmoke {
         Need(main.GetField("moduleCombo",hidden)==null,"module selector legado ainda existe");
         Need(main.GetConstructor(hidden,null,new Type[]{typeof(IGlobalHotkeyPlatform)},null)!=null,"construtor de smoke single-arg ausente");
         ConstructorInfo ctor=main.GetConstructor(hidden,null,new Type[]{typeof(IGlobalHotkeyPlatform),typeof(IPlanProvider)},null);Need(ctor!=null,"construtor de smoke com provider ausente");form=(Form)ctor.Invoke(new object[]{new Platform(),new FakePlanProvider(Edition.Free)});form.Show();Application.DoEvents();
+        // ---- Barra de título personalizada (v19) ----
+        Need(form.FormBorderStyle==FormBorderStyle.None,"barra de titulo nativa deveria ter sido substituida pela custom (FormBorderStyle.None)");
+        PropertyInfo cpProp=main.GetProperty("CreateParams",BindingFlags.Instance|BindingFlags.NonPublic);
+        Need(cpProp!=null,"CreateParams (override) ausente no MainForm");
+        object cpValue=cpProp.GetValue(form,null);
+        int cpStyle=(int)cpValue.GetType().GetProperty("Style",BindingFlags.Instance|BindingFlags.Public).GetValue(cpValue,null);
+        Need((cpStyle & 0x00040000)!=0,"WS_THICKFRAME ausente no CreateParams - resize/snap quebrado");
+        Control capMin=Field<Control>(main,form,"captionMinimize",hidden),capMax=Field<Control>(main,form,"captionMaximize",hidden),capClose=Field<Control>(main,form,"captionClose",hidden);
+        Need(capMin!=null&&capMax!=null&&capClose!=null,"botões de janela (min/max/close) ausentes na barra de título");
+        foreach(Control cap in new Control[]{capMin,capMax,capClose}){
+            Need(cap.GetType().Name=="ClassicCaptionButton","botão de janela não é ClassicCaptionButton");
+            Need(cap.Width>=20&&cap.Height>=20,"botão de janela com área clicável insuficiente");
+        }
+        Label hpStrip=Field<Label>(main,form,"hpState",hidden),mpStrip=Field<Label>(main,form,"mpState",hidden);
+        Need(hpStrip!=null&&mpStrip!=null,"hpState/mpState ausentes na faixa operacional");
+        Need(mpStrip.Top>hpStrip.Top,"MP não ficou abaixo do HP na faixa operacional");
+        Need(mpStrip.Left==hpStrip.Left&&mpStrip.Width==hpStrip.Width,"HP/MP não compartilham coluna/alinhamento (MP deveria ficar logo abaixo do HP)");
+        // ---- WM_NCHITTEST (barra de título personalizada) via reflexão ----
+        MethodInfo hitTest=main.GetMethod("TitleBarHitTest",BindingFlags.Instance|BindingFlags.NonPublic);
+        Need(hitTest!=null,"TitleBarHitTest ausente (WM_NCHITTEST da barra de título)");
+        Control logoCtrl=Field<Control>(main,form,"headerLogo",hidden);
+        Point closeCenter=capClose.PointToScreen(new Point(capClose.Width/2,capClose.Height/2));
+        Need((int)hitTest.Invoke(form,new object[]{closeCenter})==1,"NCHITTEST: botão fechar deveria devolver HTCLIENT");
+        Point logoCenter=logoCtrl.PointToScreen(new Point(logoCtrl.Width/2,logoCtrl.Height/2));
+        Need((int)hitTest.Invoke(form,new object[]{logoCenter})==2,"NCHITTEST: logo deveria devolver HTCAPTION (drag nativo)");
+        Point content=form.PointToScreen(new Point(10,200));
+        Need((int)hitTest.Invoke(form,new object[]{content})==1,"NCHITTEST: conteúdo abaixo do header deveria devolver HTCLIENT");
+        Point leftEdge=form.PointToScreen(new Point(0,200));
+        Need((int)hitTest.Invoke(form,new object[]{leftEdge})==10,"NCHITTEST: borda esquerda deveria devolver HTLEFT (resize)");
+        Need(main.GetMethod("ToggleMaximize",hidden)!=null&&main.GetMethod("TitleBarHitTest",hidden)!=null,"WM_NCHITTEST/maximizar da barra de título ausentes");
         Need(main.GetField("status",hidden).GetValue(form)==null&&main.GetField("f12Help",hidden).GetValue(form)==null,"footer/status final legado ainda existe");
         Array nav=(Array)main.GetField("navigationButtons",hidden).GetValue(form);Panel[] pages=(Panel[])main.GetField("contentPanels",hidden).GetValue(form);Need(nav.Length==7&&pages.Length==7,"UI não possui 7 ClassicNavButton/páginas");
         for(int i=0;i<7;i++)Need(nav.GetValue(i)!=null&&nav.GetValue(i).GetType().Name=="ClassicNavButton","navegação "+i+" não é ClassicNavButton");
@@ -228,6 +258,13 @@ class MainFormSecuritySmoke {
         Control headerLogo=Field<Control>(main,form,"headerLogo",hidden);Need(headerLogo!=null&&headerLogo.Visible,"logo do header ausente/invisível");Need(headerLogo.Width>=40,"área da logo no header estreita demais em 320");
         PropertyInfo drawnWidth=headerLogo.GetType().GetProperty("DrawnWidth",BindingFlags.Instance|BindingFlags.Public);Need(drawnWidth!=null,"HeaderLogoPanel não expõe DrawnWidth");int drawn=(int)drawnWidth.GetValue(headerLogo,null);Need(drawn>0&&drawn<=headerLogo.Width,"logo desenhada ("+drawn+"px) não cabe na área útil do header em 320 ("+headerLogo.Width+"px)");
         form.Size=new Size(600,600);Application.DoEvents();Need(form.Width==600,"resize 600 falhou");
+        // ---- Janela maximiza/restaura sem cobrir a taskbar (WM_GETMINMAXINFO) ----
+        form.WindowState=FormWindowState.Maximized;Application.DoEvents();
+        Need(form.WindowState==FormWindowState.Maximized,"maximizar falhou");
+        Need(capMax.GetType().GetProperty("Glyph").GetValue(capMax,null).ToString()=="Restore","glifo do botão maximizar não virou Restaurar");
+        form.WindowState=FormWindowState.Normal;Application.DoEvents();
+        Need(form.WindowState==FormWindowState.Normal,"restaurar falhou");
+        Need(capMax.GetType().GetProperty("Glyph").GetValue(capMax,null).ToString()=="Maximize","glifo do botão maximizar não voltou a Maximizar");
 
         // STOP ALL continua livre e obrigatório na versão gratuita
         main.GetField("masterEnabled",hidden).SetValue(form,true);main.GetField("running",hidden).SetValue(form,true);main.GetField("fishingEnabled",hidden).SetValue(form,true);main.GetField("trainerRunning",hidden).SetValue(form,true);main.GetField("slimeEnabled",hidden).SetValue(form,true);main.GetField("monkEnabled",hidden).SetValue(form,true);Field<CheckBox>(main,form,"pushLootEnabled",hidden).Checked=true;general[0].Checked=true;master.Checked=true;Field<CheckBox>(main,form,"fishingEnable",hidden).Checked=true;

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace UOPilotNew {
     public delegate bool HotkeySettingsSave(Settings settings,out string error);
@@ -238,7 +239,68 @@ namespace UOPilotNew {
         }
     }
 
+    enum CaptionGlyph { Minimize, Maximize, Restore, Close }
+
+    // Botões de janela da barra de título personalizada (minimizar/maximizar/
+    // restaurar/fechar). UserPaint no estilo classic: relevo no hover, close com
+    // fundo levemente vermelho, glifos desenhados à mão (─, ▢/❐, ✕) para não
+    // depender de fontes de símbolos do sistema.
+    class ClassicCaptionButton : Button {
+        bool hovered,pressed;
+        CaptionGlyph glyph;
+        public CaptionGlyph Glyph{get{return glyph;}set{if(glyph!=value){glyph=value;Invalidate();}}}
+        public bool IsClose{get{return glyph==CaptionGlyph.Close;}}
+        public ClassicCaptionButton(){SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;UseVisualStyleBackColor=false;Cursor=Cursors.Hand;TabStop=true;BackColor=Color.FromArgb(70,66,56);ForeColor=Color.FromArgb(242,235,216);}
+        protected override void OnMouseEnter(EventArgs e){hovered=true;Invalidate();base.OnMouseEnter(e);}
+        protected override void OnMouseLeave(EventArgs e){hovered=false;pressed=false;Invalidate();base.OnMouseLeave(e);}
+        protected override void OnMouseDown(MouseEventArgs e){pressed=true;Invalidate();base.OnMouseDown(e);}
+        protected override void OnMouseUp(MouseEventArgs e){pressed=false;Invalidate();base.OnMouseUp(e);}
+        protected override void OnPaint(PaintEventArgs e){
+            Rectangle r=ClientRectangle;
+            Color back=Color.FromArgb(70,66,56),ink=Color.FromArgb(242,235,216);
+            if(hovered){back=IsClose?Color.FromArgb(196,43,37):Color.FromArgb(93,88,73);ink=IsClose?Color.FromArgb(255,255,255):Color.FromArgb(242,235,216);}
+            if(pressed)back=IsClose?Color.FromArgb(158,30,26):Color.FromArgb(58,55,47);
+            e.Graphics.Clear(back);
+            if(r.Width<8||r.Height<8)return;
+            using(Pen edge=new Pen(Color.FromArgb(23,23,19)))e.Graphics.DrawRectangle(edge,0,0,r.Width-1,r.Height-1);
+            if(hovered){
+                using(Pen tl=new Pen(pressed?Color.FromArgb(23,23,19):Color.FromArgb(119,112,95),2)){
+                    e.Graphics.DrawLine(tl,2,2,r.Width-3,2);e.Graphics.DrawLine(tl,2,2,2,r.Height-3);
+                }
+                using(Pen br=new Pen(pressed?Color.FromArgb(119,112,95):Color.FromArgb(23,23,19),2)){
+                    e.Graphics.DrawLine(br,2,r.Height-3,r.Width-3,r.Height-3);e.Graphics.DrawLine(br,r.Width-3,2,r.Width-3,r.Height-3);
+                }
+            }
+            DrawGlyph(e.Graphics,ink);
+            if(Focused)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(r,-8,-8),ink,back);
+        }
+        void DrawGlyph(Graphics g,Color ink){
+            Rectangle r=ClientRectangle;int cx=r.Width/2,cy=r.Height/2;
+            using(Pen p=new Pen(ink,2)){p.StartCap=System.Drawing.Drawing2D.LineCap.Square;p.EndCap=System.Drawing.Drawing2D.LineCap.Square;
+                switch(glyph){
+                    case CaptionGlyph.Minimize:g.DrawLine(p,cx-7,cy,cx+7,cy);break;
+                    case CaptionGlyph.Maximize:
+                        int mw=12,mh=10,mx=(r.Width-mw)/2,my=(r.Height-mh)/2;
+                        g.DrawRectangle(p,mx,my,mw,mh);g.DrawLine(p,mx,my+2,mx+mw,my+2);break;
+                    case CaptionGlyph.Restore:
+                        int bw=12,bh=10,bx=(r.Width-bw)/2+2,by=(r.Height-bh)/2-1;
+                        g.DrawRectangle(p,bx,by,bw,bh);g.DrawLine(p,bx,by+2,bx+bw,by+2);
+                        int fw=10,fh=8,fx=(r.Width-fw)/2-2,fy=(r.Height-fh)/2+2;
+                        g.DrawRectangle(p,fx,fy,fw,fh);g.DrawLine(p,fx,fy+2,fx+fw,fy+2);break;
+                    default:g.DrawLine(p,cx-6,cy-6,cx+6,cy+6);g.DrawLine(p,cx+6,cy-6,cx-6,cy+6);break;
+                }
+            }
+        }
+    }
+
     class MainForm : Form,IAutomationSupervisorHost {
+        // Barra de título personalizada (FormBorderStyle.None): a janela mantém
+        // WS_THICKFRAME para resize/snap/Aero pelo SO; o WndProc responde por
+        // NCHITTEST (arrastar pelo header, botões da janela) e GETMINMAXINFO
+        // (maximizar sem cobrir a taskbar). Constantes Win32 concentradas aqui.
+        const int WS_THICKFRAME=0x00040000,WM_NCHITTEST=0x0084,WM_GETMINMAXINFO=0x0024,WM_NCLBUTTONDBLCLK=0x00A3,WM_NCRBUTTONUP=0x00A5,WM_SYSCOMMAND=0x0112;
+        const int HTCLIENT=1,HTCAPTION=2,HTLEFT=10,HTRIGHT=11,HTTOP=12,HTTOPLEFT=13,HTTOPRIGHT=14,HTBOTTOM=15,HTBOTTOMLEFT=16,HTBOTTOMRIGHT=17;
+        const int SC_MOVE=0xF010,SC_SIZE=0xF000,SC_MINIMIZE=0xF020,SC_MAXIMIZE=0xF030,SC_RESTORE=0xF120,SC_CLOSE=0xF060;
         // Window metrics are logical pixels at 100% DPI. WinForms scales them physically at higher DPI.
         static readonly Size DefaultWindowSize=new Size(330,720);
         const bool DpiAwareManifest=true;
@@ -260,7 +322,7 @@ namespace UOPilotNew {
         Panel contentHost;
         int selectedContentIndex;
         string[] navigationNames={"General","Heal","Auto Fishing","Trainer","Tools","Debug","Hotkeys"};
-        HeaderLogoPanel headerLogo;Icon appIcon;
+        HeaderLogoPanel headerLogo;Icon appIcon;ClassicCaptionButton captionMinimize,captionMaximize,captionClose;
         Panel operationalStrip,workspace;
         ToolTip shellTooltip;
         System.Threading.Timer barRefreshTimer;int refreshState,refreshLoggedState;long lastRefreshStateLogTicks;
@@ -290,7 +352,7 @@ namespace UOPilotNew {
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,bool bypassMandatoryLogin):this(hotkeyPlatform,(IPlanProvider)null){mandatoryLoginEnabled=!bypassMandatoryLogin;}
 #endif
         internal MainForm(IPlanProvider planProvider):this(null,planProvider){}
-        internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,IPlanProvider planProvider){licenseProvider=planProvider==null?new KeyAuthPlanProvider():null;editionGate=new EditionGate(planProvider??(IPlanProvider)licenseProvider);globalHotkeyManager=hotkeyPlatform==null?new GlobalHotkeyManager():new GlobalHotkeyManager(hotkeyPlatform);automationSupervisor=new AutomationSupervisor(this);string loadNotice;cfg=Store.Load(out loadNotice);bool made;currentProfile=cfg.GetOrCreateProfile("Default",out made);if(cfg.CalibWidth>0&&cfg.CalibHeight>0)calibratedSize=new Size(cfg.CalibWidth,cfg.CalibHeight);string registerError;LoadConfiguredHotkeysWithoutRegister(out registerError);hotkeysLoaded=true;globalHotkeyManager.Validator=ValidateGlobalHotkey;Text="Willbot";TopMost=cfg.AlwaysOnTop;Size=DefaultWindowSize;MinimumSize=new Size(320,560);FormBorderStyle=FormBorderStyle.Sizable;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;BackColor=Color.FromArgb(36,35,31);ForeColor=Color.FromArgb(242,235,216);monkController.StatusChanged+=MonkStatusChanged;Build();ApplyAppIcon();globalHotkeyManager.Triggered+=GlobalHotkeyTriggered;if(registerError.Length>0)Log("Hotkeys: "+registerError);hookInstalled=keyboardHook.Install(delegate(int vk,bool up,bool injected){globalHotkeyManager.ObserveKey(vk,up,PhysicalModifiers(),injected);});if(!hookInstalled)Log("Hotkeys: hook global indisponível; captura usa fallback local.");if(loadNotice.Length>0)Log(loadNotice);Log("Aplicação aberta. Controles de ativação desligados; Trainer parado.");LogLicenseStatus();RefreshUi();StartLicenseReevaluationTimer();}
+        internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,IPlanProvider planProvider){licenseProvider=planProvider==null?new KeyAuthPlanProvider():null;editionGate=new EditionGate(planProvider??(IPlanProvider)licenseProvider);globalHotkeyManager=hotkeyPlatform==null?new GlobalHotkeyManager():new GlobalHotkeyManager(hotkeyPlatform);automationSupervisor=new AutomationSupervisor(this);string loadNotice;cfg=Store.Load(out loadNotice);bool made;currentProfile=cfg.GetOrCreateProfile("Default",out made);if(cfg.CalibWidth>0&&cfg.CalibHeight>0)calibratedSize=new Size(cfg.CalibWidth,cfg.CalibHeight);string registerError;LoadConfiguredHotkeysWithoutRegister(out registerError);hotkeysLoaded=true;globalHotkeyManager.Validator=ValidateGlobalHotkey;Text="Willbot";TopMost=cfg.AlwaysOnTop;Size=DefaultWindowSize;MinimumSize=new Size(320,560);FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;BackColor=Color.FromArgb(36,35,31);ForeColor=Color.FromArgb(242,235,216);monkController.StatusChanged+=MonkStatusChanged;Build();ApplyAppIcon();globalHotkeyManager.Triggered+=GlobalHotkeyTriggered;if(registerError.Length>0)Log("Hotkeys: "+registerError);hookInstalled=keyboardHook.Install(delegate(int vk,bool up,bool injected){globalHotkeyManager.ObserveKey(vk,up,PhysicalModifiers(),injected);});if(!hookInstalled)Log("Hotkeys: hook global indisponível; captura usa fallback local.");if(loadNotice.Length>0)Log(loadNotice);Log("Aplicação aberta. Controles de ativação desligados; Trainer parado.");LogLicenseStatus();RefreshUi();StartLicenseReevaluationTimer();}
 
         void ApplyAppIcon(){
             // Ícone da janela + taskbar carregado do recurso embutido
@@ -308,13 +370,13 @@ namespace UOPilotNew {
             hotkeyCaptureCoordinator.StateChanged+=HotkeyCaptureStateChanged;hotkeyCaptureCoordinator.CommitRequested+=HotkeyCaptureCommitRequested;hotkeyCaptureCoordinator.Rejected+=HotkeyCaptureRejected;keyboardHook.BeforeDetailedKeyEvent=HotkeyCapturePhysicalKey;globalHotkeyManager.TriggerFilter=AllowRuntimeHotkey;
             pushLootController.StatusChanged+=PushLootStatusChanged;
             shellTooltip=new ToolTip();
-            TableLayoutPanel shell=Grid(1,4);shell.Dock=DockStyle.Fill;shell.BackColor=Color.FromArgb(36,35,31);shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,42));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,92));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,46));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            ClassicBevelPanel header=new ClassicBevelPanel();header.Dock=DockStyle.Fill;header.Margin=Padding.Empty;TableLayoutPanel headerGrid=Grid(4,1);headerGrid.Dock=DockStyle.Fill;headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,42));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,92));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,38));
+            TableLayoutPanel shell=Grid(1,4);shell.Dock=DockStyle.Fill;shell.BackColor=Color.FromArgb(36,35,31);shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,42));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,46));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            ClassicBevelPanel header=new ClassicBevelPanel();header.Dock=DockStyle.Fill;header.Margin=Padding.Empty;TableLayoutPanel headerGrid=Grid(7,1);headerGrid.Dock=DockStyle.Fill;headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,42));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,92));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,38));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));
             headerLogo=new HeaderLogoPanel();headerLogo.Dock=DockStyle.Fill;headerLogo.Margin=Padding.Empty;headerLogo.AccessibleName="Willbot logo";headerGrid.Controls.Add(headerLogo,0,0);headerGrid.SetColumnSpan(headerLogo,2);
-             Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileInfo=new Label();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}accountMenuLogoutItem=new MenuItem("Sair da conta");accountMenuLogoutItem.Click+=delegate{LogoutAccountFromUi();};menuItems.MenuItems.Add(accountMenuLogoutItem);menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
+             Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileInfo=new Label();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}accountMenuLogoutItem=new MenuItem("Sair da conta");accountMenuLogoutItem.Click+=delegate{LogoutAccountFromUi();};menuItems.MenuItems.Add(accountMenuLogoutItem);menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);captionMinimize=CaptionButton(CaptionGlyph.Minimize,"Minimizar",delegate{WindowState=FormWindowState.Minimized;});headerGrid.Controls.Add(captionMinimize,4,0);captionMaximize=CaptionButton(CaptionGlyph.Maximize,"Maximizar",delegate{ToggleMaximize();});headerGrid.Controls.Add(captionMaximize,5,0);captionClose=CaptionButton(CaptionGlyph.Close,"Fechar",delegate{Close();});headerGrid.Controls.Add(captionClose,6,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
 
-            operationalStrip=new ClassicBevelPanel();operationalStrip.Dock=DockStyle.Fill;operationalStrip.Margin=Padding.Empty;TableLayoutPanel stripGrid=Grid(2,3);stripGrid.Dock=DockStyle.Fill;stripGrid.Padding=new Padding(7,4,7,4);stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,24));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,22));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
-            hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);stripGrid.Controls.Add(hpState,0,0);mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleRight;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);stripGrid.Controls.Add(mpState,1,0);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,1);stripGrid.SetColumnSpan(attachLabel,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,2);stripGrid.SetColumnSpan(attachCombo,2);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);
+            operationalStrip=new ClassicBevelPanel();operationalStrip.Dock=DockStyle.Fill;operationalStrip.Margin=Padding.Empty;TableLayoutPanel stripGrid=Grid(1,4);stripGrid.Dock=DockStyle.Fill;stripGrid.Padding=new Padding(7,4,7,4);stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
+            hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);hpState.AutoEllipsis=true;stripGrid.Controls.Add(hpState,0,0);mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleLeft;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);mpState.AutoEllipsis=true;stripGrid.Controls.Add(mpState,0,1);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,3);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);
 
             TableLayoutPanel navigation=Grid(7,1);navigation.Name="navigationBar";navigation.Dock=DockStyle.Top;navigation.Height=46;navigation.Padding=new Padding(5,3,5,3);navigation.Margin=Padding.Empty;for(int i=0;i<7;i++){navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/7));ClassicNavButton nav=new ClassicNavButton();nav.Name="nav"+navigationNames[i].Replace(" ","");nav.GlyphIndex=i;nav.Tag=i;nav.Dock=DockStyle.Fill;nav.Margin=new Padding(1,0,1,0);nav.AccessibleName=navigationNames[i];nav.Click+=NavigationClick;shellTooltip.SetToolTip(nav,navigationNames[i]);navigationButtons[i]=nav;navigation.Controls.Add(nav,i,0);}shell.Controls.Add(navigation,0,2);
             workspace=new Panel();workspace.Dock=DockStyle.Fill;workspace.Margin=Padding.Empty;workspace.BackColor=Color.FromArgb(36,35,31);contentHost=new ClassicBevelPanel();contentHost.Dock=DockStyle.Fill;contentHost.Padding=new Padding(3);workspace.Controls.Add(contentHost);shell.Controls.Add(workspace,0,3);
@@ -1046,7 +1108,88 @@ namespace UOPilotNew {
         bool Save(){SyncRules();SyncFishing();SyncTrainer();if(!SyncGeneral()){Log("Configuração não salva: corrija a tecla inválida em Macros gerais.");return false;}string error;if(Store.Save(cfg,out error)){Log("Configuração salva.");return true;}Log("Falha ao salvar configuração: "+ShortError(error));return false;}
         string ShortError(string error){if(string.IsNullOrEmpty(error))return "erro desconhecido";return error.Length>100?error.Substring(0,100):error;}
         void Log(string x){if(debug==null)return;debug.AppendText(DateTime.Now.ToString("HH:mm:ss.fff")+" "+x+Environment.NewLine);}
-        protected override void WndProc(ref Message m){if(m.Msg==Native.WM_HOTKEY&&globalHotkeyManager.HandleHotkey(m.WParam.ToInt32()))return;base.WndProc(ref m);}
+        protected override void WndProc(ref Message m){
+            // WM_HOTKEY primeiro (comportamento pré-existente preservado).
+            if(m.Msg==Native.WM_HOTKEY&&globalHotkeyManager.HandleHotkey(m.WParam.ToInt32()))return;
+            if(m.Msg==WM_NCHITTEST){m.Result=(IntPtr)TitleBarHitTest(ScreenPointFromLParam(m.LParam));return;}
+            if(m.Msg==WM_GETMINMAXINFO){HandleGetMinMaxInfo(m);return;}
+            if(m.Msg==WM_NCLBUTTONDBLCLK&&m.WParam.ToInt32()==HTCAPTION){m.Result=IntPtr.Zero;ToggleMaximize();return;}
+            if(m.Msg==WM_NCRBUTTONUP&&m.WParam.ToInt32()==HTCAPTION){m.Result=IntPtr.Zero;ShowTitleBarSystemMenu();return;}
+            base.WndProc(ref m);
+        }
+        // CriaParams: FormBorderStyle.None remove a moldura inteira; re-adicionamos
+        // WS_THICKFRAME para manter resize/snap/Aero pelo SO com borda invisível.
+        protected override CreateParams CreateParams{
+            get{CreateParams cp=base.CreateParams;cp.Style|=WS_THICKFRAME;return cp;}
+        }
+        static Point ScreenPointFromLParam(IntPtr lParam){int raw=(int)lParam;return new Point(unchecked((short)(raw&0xFFFF)),unchecked((short)((raw>>16)&0xFFFF)));}
+        int ScaleDpi(int value){return (value*DeviceDpi)/96;}
+        int TitleBarHitTest(Point screen){
+            Point local=PointToClient(screen);
+            int w=ClientSize.Width,h=ClientSize.Height;
+            bool maximized=WindowState==FormWindowState.Maximized;
+            if(!maximized){
+                int e=Math.Max(4,ScaleDpi(8));
+                bool top=local.Y<=e,bottom=local.Y>=h-e,left=local.X<=e,right=local.X>=w-e;
+                if(top&&left)return HTTOPLEFT;
+                if(top&&right)return HTTOPRIGHT;
+                if(bottom&&left)return HTBOTTOMLEFT;
+                if(bottom&&right)return HTBOTTOMRIGHT;
+                if(top)return HTTOP;
+                if(bottom)return HTBOTTOM;
+                if(left)return HTLEFT;
+                if(right)return HTRIGHT;
+            }
+            // Área do header (42px): botões ⋮/min/max/close recebem HTCLIENT (o
+            // controle processa o clique); logo/perfil viram HTCAPTION (drag nativo
+            // + duplo clique maximiza/restaura + snap Aero).
+            if(local.Y>=0&&local.Y<ScaleDpi(42)&&w>0){
+                int cluster=ScaleDpi(128);
+                if(local.X>=w-cluster)return HTCLIENT;
+                return HTCAPTION;
+            }
+            return HTCLIENT;
+        }
+        void HandleGetMinMaxInfo(Message m){
+            Native.MINMAXINFO mmi=(Native.MINMAXINFO)Marshal.PtrToStructure(m.LParam,typeof(Native.MINMAXINFO));
+            Rectangle wa=SystemInformation.WorkingArea;
+            if(MinimumSize.Width>0&&MinimumSize.Height>0){mmi.ptMinTrackSize.X=MinimumSize.Width;mmi.ptMinTrackSize.Y=MinimumSize.Height;}
+            int fx=Native.GetSystemMetrics(Native.SM_CXSIZEFRAME),fy=Native.GetSystemMetrics(Native.SM_CYSIZEFRAME);
+            // Maximizado: janela + moldura exata da WorkingArea para não cobrir a taskbar.
+            mmi.ptMaxPosition.X=wa.Left-fx;mmi.ptMaxPosition.Y=wa.Top-fy;
+            mmi.ptMaxSize.X=wa.Width+fx*2;mmi.ptMaxSize.Y=wa.Height+fy*2;
+            mmi.ptMaxTrackSize.X=wa.Width;mmi.ptMaxTrackSize.Y=wa.Height;
+            Marshal.StructureToPtr(mmi,m.LParam,false);
+        }
+        void ShowTitleBarSystemMenu(){
+            ContextMenu menu=new ContextMenu();
+            bool maximized=WindowState==FormWindowState.Maximized;
+            MenuItem restore=new MenuItem("Restaurar");restore.Enabled=maximized;restore.Click+=delegate{SendSysCommand(SC_RESTORE);};
+            MenuItem move=new MenuItem("Mover");move.Click+=delegate{SendSysCommand(SC_MOVE);};
+            MenuItem size=new MenuItem("Tamanho");size.Click+=delegate{SendSysCommand(SC_SIZE);};
+            MenuItem minimize=new MenuItem("Minimizar");minimize.Click+=delegate{SendSysCommand(SC_MINIMIZE);};
+            MenuItem maximize=new MenuItem("Maximizar");maximize.Enabled=!maximized;maximize.Click+=delegate{SendSysCommand(SC_MAXIMIZE);};
+            MenuItem close=new MenuItem("Fechar");close.Click+=delegate{SendSysCommand(SC_CLOSE);};
+            menu.MenuItems.Add(restore);menu.MenuItems.Add(move);menu.MenuItems.Add(size);menu.MenuItems.Add("-");
+            menu.MenuItems.Add(minimize);menu.MenuItems.Add(maximize);menu.MenuItems.Add("-");menu.MenuItems.Add(close);
+            menu.Show(this,PointToClient(Control.MousePosition));
+        }
+        void SendSysCommand(int command){Native.SendMessage(Handle,WM_SYSCOMMAND,(IntPtr)command,IntPtr.Zero);}
+        ClassicCaptionButton CaptionButton(CaptionGlyph glyph,string name,EventHandler action){
+            ClassicCaptionButton b=new ClassicCaptionButton();b.Glyph=glyph;b.Dock=DockStyle.Fill;b.Margin=new Padding(2,5,3,5);b.AccessibleName=name;b.TabStop=true;if(shellTooltip!=null)shellTooltip.SetToolTip(b,name);b.Click+=action;return b;
+        }
+        void ToggleMaximize(){
+            if(WindowState==FormWindowState.Maximized)WindowState=FormWindowState.Normal;else WindowState=FormWindowState.Maximized;
+            UpdateCaptionButtons();
+        }
+        void UpdateCaptionButtons(){
+            if(captionMaximize==null)return;
+            bool maximized=WindowState==FormWindowState.Maximized;
+            captionMaximize.Glyph=maximized?CaptionGlyph.Restore:CaptionGlyph.Maximize;
+            captionMaximize.AccessibleName=maximized?"Restaurar":"Maximizar";
+            captionMaximize.Invalidate();
+        }
+        protected override void OnResize(EventArgs e){base.OnResize(e);UpdateCaptionButtons();}
         protected override void OnFormClosing(FormClosingEventArgs e){StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();fishingController.Stop();StopSlime("fechamento");StopMonk("fechamento");StopTrainer("fechamento");StopGeneral("fechamento");base.OnFormClosing(e);}
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(!finalDisposeStarted&&hotkeysLoaded&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(Handle,out error)&&error.Length>0)Log("Hotkeys: "+error);RefreshHotkeyUi();}}
         protected override void OnHandleDestroyed(EventArgs e){if(!finalDisposeStarted&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(IntPtr.Zero,true,out error)&&error.Length>0)Log("Hotkeys cleanup: "+error);RefreshHotkeyUi();}base.OnHandleDestroyed(e);}
