@@ -16,6 +16,89 @@ namespace UOPilotNew {
         protected override void OnPaint(PaintEventArgs e){base.OnPaint(e);Rectangle r=ClientRectangle;if(r.Width<2||r.Height<2)return;using(Pen dark=new Pen(Color.FromArgb(23,23,19)))e.Graphics.DrawRectangle(dark,0,0,r.Width-1,r.Height-1);using(Pen light=new Pen(Color.FromArgb(119,112,95))){e.Graphics.DrawLine(light,1,1,r.Width-2,1);e.Graphics.DrawLine(light,1,1,1,r.Height-2);}}
     }
 
+    // Superfícies da barra de título personalizada. O Windows entrega o
+    // WM_NCHITTEST ao controle filho sob o cursor (não ao Form), então todo
+    // painel/rótulo da faixa do título encaminha o hit-test para o MainForm,
+    // que devolve HTCAPTION (arrastar/duplo clique) para a barra inteira e
+    // HTCLIENT apenas para os botões interativos (que ficam com o default).
+    // O marcador ITitleBarSurface também impede o ThemeControls de repintar o
+    // BackColor transparente (necessário para a foto de fundo atravessar).
+    interface ITitleBarSurface {}
+    class TitleBarSurfacePanel : Panel,ITitleBarSurface {
+        public TitleBarSurfacePanel(){DoubleBuffered=true;TabStop=false;SetStyle(ControlStyles.SupportsTransparentBackColor,true);BackColor=Color.Transparent;}
+        protected override void WndProc(ref Message m){
+            if(m.Msg==MainForm.WM_NCHITTEST){
+                MainForm owner=FindForm() as MainForm;
+                if(owner!=null){m.Result=(IntPtr)owner.TitleBarSurfaceHitTest(MainForm.ScreenPointFromLParam(m.LParam));return;}
+            }
+            base.WndProc(ref m);
+        }
+    }
+    class TitleBarSurfaceLabel : Label,ITitleBarSurface {
+        public TitleBarSurfaceLabel(){TabStop=false;SetStyle(ControlStyles.SupportsTransparentBackColor,true);BackColor=Color.Transparent;}
+        protected override void WndProc(ref Message m){
+            if(m.Msg==MainForm.WM_NCHITTEST){
+                MainForm owner=FindForm() as MainForm;
+                if(owner!=null){m.Result=(IntPtr)owner.TitleBarSurfaceHitTest(MainForm.ScreenPointFromLParam(m.LParam));return;}
+            }
+            base.WndProc(ref m);
+        }
+    }
+    class TitleBarGrid : TableLayoutPanel,ITitleBarSurface {
+        public TitleBarGrid(){TabStop=false;SetStyle(ControlStyles.SupportsTransparentBackColor,true);BackColor=Color.Transparent;}
+        protected override void WndProc(ref Message m){
+            if(m.Msg==MainForm.WM_NCHITTEST){
+                MainForm owner=FindForm() as MainForm;
+                if(owner!=null){m.Result=(IntPtr)owner.TitleBarSurfaceHitTest(MainForm.ScreenPointFromLParam(m.LParam));return;}
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    // Fundo da barra de título: a FOTO do Willbot (recurso embutido
+    // Willbot.Icons.Logo, transparente 96x64) desenhada em "cover" — a imagem
+    // escala para preencher TODA a largura da faixa e as sobras verticais são
+    // cortadas no centro — sobre o tema clássico escuro, com um gradiente
+    // sutil por cima para manter os botões/rótulos legíveis. Expõe
+    // LogoBackgroundDrawn para o smoke verificar que a foto está presente.
+    class TitleBarBackgroundPanel : ClassicBevelPanel,ITitleBarSurface {
+        public const int HeightPx=48;
+        public bool LogoBackgroundDrawn{get;private set;}
+        public TitleBarBackgroundPanel(){SetStyle(ControlStyles.SupportsTransparentBackColor,true);}
+        protected override void OnPaintBackground(PaintEventArgs e){
+            Rectangle r=ClientRectangle;
+            LogoBackgroundDrawn=false;
+            e.Graphics.Clear(BackColor);
+            if(r.Width>4&&r.Height>4){
+                Bitmap logo=LogoCache.Get();
+                if(logo!=null&&logo.Width>0&&logo.Height>0){
+                    GraphicsState st=e.Graphics.Save();
+                    e.Graphics.SmoothingMode=SmoothingMode.HighQuality;
+                    e.Graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                    e.Graphics.PixelOffsetMode=PixelOffsetMode.HighQuality;
+                    e.Graphics.CompositingQuality=CompositingQuality.HighQuality;
+                    float scale=Math.Max((float)r.Width/logo.Width,(float)r.Height/logo.Height);
+                    int w=(int)Math.Round(logo.Width*scale);
+                    int h=(int)Math.Round(logo.Height*scale);
+                    int x=r.X+(r.Width-w)/2,y=r.Y+(r.Height-h)/2;
+                    e.Graphics.DrawImage(logo,x,y,w,h);
+                    e.Graphics.Restore(st);
+                    LogoBackgroundDrawn=true;
+                }
+                using(LinearGradientBrush fade=new LinearGradientBrush(r,Color.FromArgb(110,Color.FromArgb(36,35,31)),Color.FromArgb(175,Color.FromArgb(20,20,17)),90f))
+                    e.Graphics.FillRectangle(fade,r);
+            }
+        }
+        protected override void WndProc(ref Message m){
+            if(m.Msg==MainForm.WM_NCHITTEST){
+                MainForm owner=FindForm() as MainForm;
+                if(owner!=null){m.Result=(IntPtr)owner.TitleBarSurfaceHitTest(MainForm.ScreenPointFromLParam(m.LParam));return;}
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+
     enum NavActivity { None,Armed,Running,Warning,Fault }
     static class NavIconCache {
         // Ícones de navegação embutidos (assets\embedded via /resource:).
@@ -65,14 +148,16 @@ namespace UOPilotNew {
             if(logo!=null){try{logo.Dispose();}catch{}logo=null;}
         }
     }
-    class HeaderLogoPanel : Panel {
+    class HeaderLogoPanel : TitleBarSurfacePanel {
         // Painel do header que desenha a logo embutida proporcionalmente, sem
         // distorção, dentro da área disponível (colunas 0+1 do headerGrid).
-        // Se o recurso faltar, mantém o desenho textual legado ("W" + "Willbot").
+        // O fundo é transparente para a foto de fundo (TitleBarBackgroundPanel)
+        // atravessar; a logo pequena fica sobre ela à esquerda. Se o recurso
+        // faltar, mantém o desenho textual legado ("W" + "Willbot").
         public const int TargetHeight=34;
         public int DrawnWidth{get;private set;}
         public int DrawnHeight{get;private set;}
-        public HeaderLogoPanel(){DoubleBuffered=true;BackColor=Color.FromArgb(53,51,44);}
+        public HeaderLogoPanel(){}
         protected override void OnPaint(PaintEventArgs e){
             base.OnPaint(e);
             Rectangle r=ClientRectangle;
@@ -298,9 +383,14 @@ namespace UOPilotNew {
         // WS_THICKFRAME para resize/snap/Aero pelo SO; o WndProc responde por
         // NCHITTEST (arrastar pelo header, botões da janela) e GETMINMAXINFO
         // (maximizar sem cobrir a taskbar). Constantes Win32 concentradas aqui.
-        const int WS_THICKFRAME=0x00040000,WM_NCHITTEST=0x0084,WM_GETMINMAXINFO=0x0024,WM_NCLBUTTONDBLCLK=0x00A3,WM_NCRBUTTONUP=0x00A5,WM_SYSCOMMAND=0x0112;
+        // internal: as superfícies da barra de título (TitleBarSurface*) reenviam
+        // o WM_NCHITTEST ao MainForm para decidir HTCAPTION/HTCLIENT.
+        internal const int WS_THICKFRAME=0x00040000,WM_NCHITTEST=0x0084,WM_GETMINMAXINFO=0x0024,WM_NCLBUTTONDBLCLK=0x00A3,WM_NCRBUTTONUP=0x00A5,WM_SYSCOMMAND=0x0112;
         const int HTCLIENT=1,HTCAPTION=2,HTLEFT=10,HTRIGHT=11,HTTOP=12,HTTOPLEFT=13,HTTOPRIGHT=14,HTBOTTOM=15,HTBOTTOMLEFT=16,HTBOTTOMRIGHT=17;
         const int SC_MOVE=0xF010,SC_SIZE=0xF000,SC_MINIMIZE=0xF020,SC_MAXIMIZE=0xF030,SC_RESTORE=0xF120,SC_CLOSE=0xF060;
+        // Altura da barra de título personalizada (px lógicos a 100% DPI).
+        // A foto do Willbot preenche a faixa inteira; 48px deixa a foto respirar.
+        internal const int TitleBarHeight=48;
         // Window metrics are logical pixels at 100% DPI. WinForms scales them physically at higher DPI.
         static readonly Size DefaultWindowSize=new Size(330,720);
         const bool DpiAwareManifest=true;
@@ -322,7 +412,8 @@ namespace UOPilotNew {
         Panel contentHost;
         int selectedContentIndex;
         string[] navigationNames={"General","Heal","Auto Fishing","Trainer","Tools","Debug","Hotkeys"};
-        HeaderLogoPanel headerLogo;Icon appIcon;ClassicCaptionButton captionMinimize,captionMaximize,captionClose;
+        HeaderLogoPanel headerLogo;TitleBarBackgroundPanel titleBarBackground;Icon appIcon;ClassicCaptionButton captionMinimize,captionMaximize,captionClose;
+        Control[] titleBarButtons;
         Panel operationalStrip,workspace;
         ToolTip shellTooltip;
         System.Threading.Timer barRefreshTimer;int refreshState,refreshLoggedState;long lastRefreshStateLogTicks;
@@ -370,10 +461,10 @@ namespace UOPilotNew {
             hotkeyCaptureCoordinator.StateChanged+=HotkeyCaptureStateChanged;hotkeyCaptureCoordinator.CommitRequested+=HotkeyCaptureCommitRequested;hotkeyCaptureCoordinator.Rejected+=HotkeyCaptureRejected;keyboardHook.BeforeDetailedKeyEvent=HotkeyCapturePhysicalKey;globalHotkeyManager.TriggerFilter=AllowRuntimeHotkey;
             pushLootController.StatusChanged+=PushLootStatusChanged;
             shellTooltip=new ToolTip();
-            TableLayoutPanel shell=Grid(1,4);shell.Dock=DockStyle.Fill;shell.BackColor=Color.FromArgb(36,35,31);shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,42));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,46));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            ClassicBevelPanel header=new ClassicBevelPanel();header.Dock=DockStyle.Fill;header.Margin=Padding.Empty;TableLayoutPanel headerGrid=Grid(7,1);headerGrid.Dock=DockStyle.Fill;headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,42));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,92));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,38));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));
+            TableLayoutPanel shell=Grid(1,4);shell.Dock=DockStyle.Fill;shell.BackColor=Color.FromArgb(36,35,31);shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,TitleBarHeight));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,46));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            titleBarBackground=new TitleBarBackgroundPanel();titleBarBackground.Dock=DockStyle.Fill;titleBarBackground.Margin=Padding.Empty;TitleBarGrid headerGrid=new TitleBarGrid();headerGrid.Dock=DockStyle.Fill;headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,TitleBarHeight));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,92));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,38));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,30));
             headerLogo=new HeaderLogoPanel();headerLogo.Dock=DockStyle.Fill;headerLogo.Margin=Padding.Empty;headerLogo.AccessibleName="Willbot logo";headerGrid.Controls.Add(headerLogo,0,0);headerGrid.SetColumnSpan(headerLogo,2);
-             Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileInfo=new Label();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}accountMenuLogoutItem=new MenuItem("Sair da conta");accountMenuLogoutItem.Click+=delegate{LogoutAccountFromUi();};menuItems.MenuItems.Add(accountMenuLogoutItem);menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);captionMinimize=CaptionButton(CaptionGlyph.Minimize,"Minimizar",delegate{WindowState=FormWindowState.Minimized;});headerGrid.Controls.Add(captionMinimize,4,0);captionMaximize=CaptionButton(CaptionGlyph.Maximize,"Maximizar",delegate{ToggleMaximize();});headerGrid.Controls.Add(captionMaximize,5,0);captionClose=CaptionButton(CaptionGlyph.Close,"Fechar",delegate{Close();});headerGrid.Controls.Add(captionClose,6,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
+             TitleBarSurfacePanel profilePanel=new TitleBarSurfacePanel();profilePanel.Dock=DockStyle.Fill;profileInfo=new TitleBarSurfaceLabel();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new TitleBarSurfaceLabel();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}accountMenuLogoutItem=new MenuItem("Sair da conta");accountMenuLogoutItem.Click+=delegate{LogoutAccountFromUi();};menuItems.MenuItems.Add(accountMenuLogoutItem);menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);captionMinimize=CaptionButton(CaptionGlyph.Minimize,"Minimizar",delegate{WindowState=FormWindowState.Minimized;});headerGrid.Controls.Add(captionMinimize,4,0);captionMaximize=CaptionButton(CaptionGlyph.Maximize,"Maximizar",delegate{ToggleMaximize();});headerGrid.Controls.Add(captionMaximize,5,0);captionClose=CaptionButton(CaptionGlyph.Close,"Fechar",delegate{Close();});headerGrid.Controls.Add(captionClose,6,0);titleBarButtons=new Control[]{menu,captionMinimize,captionMaximize,captionClose};titleBarBackground.Controls.Add(headerGrid);shell.Controls.Add(titleBarBackground,0,0);
 
             operationalStrip=new ClassicBevelPanel();operationalStrip.Dock=DockStyle.Fill;operationalStrip.Margin=Padding.Empty;TableLayoutPanel stripGrid=Grid(1,4);stripGrid.Dock=DockStyle.Fill;stripGrid.Padding=new Padding(7,4,7,4);stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
             hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);hpState.AutoEllipsis=true;stripGrid.Controls.Add(hpState,0,0);mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleLeft;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);mpState.AutoEllipsis=true;stripGrid.Controls.Add(mpState,0,1);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,3);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);
@@ -701,7 +792,7 @@ namespace UOPilotNew {
         void NavigationClick(object sender,EventArgs e){Button button=sender as Button;if(button==null||!(button.Tag is int))return;SelectContent((int)button.Tag);}
         void SelectContent(int index){if(index<0||index>=contentPanels.Length)return;for(int i=0;i<contentPanels.Length;i++){bool chosen=i==index;contentPanels[i].Visible=chosen;contentPanels[i].TabStop=chosen;if(navigationButtons[i]!=null)navigationButtons[i].Selected=chosen;}selectedContentIndex=index;contentPanels[index].BringToFront();contentPanels[index].Visible=true;RefreshNavigationActivity();}
         void RefreshNavigationActivity(){if(navigationButtons[0]==null)return;navigationButtons[0].Activity=generalController.IsRunning&&AnyGeneralEnabled()?NavActivity.Running:NavActivity.None;navigationButtons[1].Activity=running?NavActivity.Running:masterEnabled?NavActivity.Warning:NavActivity.None;navigationButtons[2].Activity=fishingController.IsRunning?NavActivity.Running:NavActivity.None;navigationButtons[3].Activity=trainerRunning||slimeController.IsRunning||monkController.IsRunning?NavActivity.Running:(slimeEnabled||monkEnabled?NavActivity.Armed:NavActivity.None);navigationButtons[4].Activity=pushLootController.IsRunning?NavActivity.Running:currentProfile!=null&&currentProfile.Tools.PushLoot.Enabled?NavActivity.Armed:NavActivity.None;navigationButtons[5].Activity=NavActivity.None;bool conflict=false;for(int i=0;i<3;i++)conflict|=globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.Conflict||globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.InternalConflict;navigationButtons[6].Activity=hotkeyCaptureCoordinator.IsCapturing?NavActivity.Warning:conflict?NavActivity.Fault:NavActivity.None;}
-        void ThemeControls(Control parent){foreach(Control c in parent.Controls){if(c is ClassicNavButton){ThemeControls(c);continue;}if(c is TextBox||c is ComboBox||c is NumericUpDown){c.BackColor=Color.FromArgb(242,235,216);c.ForeColor=Color.FromArgb(23,23,19);}else if(c is Button){c.BackColor=Color.FromArgb(70,66,56);c.ForeColor=Color.FromArgb(242,235,216);((Button)c).FlatStyle=FlatStyle.Flat;((Button)c).FlatAppearance.BorderColor=Color.FromArgb(119,112,95);}else if(c is TabPage||c is TableLayoutPanel||c is GroupBox||c is Panel){if(!(c is ClassicBevelPanel))c.BackColor=Color.FromArgb(53,51,44);c.ForeColor=Color.FromArgb(242,235,216);}else if(c is Label||c is CheckBox){Color f=c.ForeColor;if(f==Color.DarkGreen)c.ForeColor=Color.FromArgb(143,209,127);else if(f==Color.DarkRed)c.ForeColor=Color.FromArgb(255,138,132);else if(!Object.ReferenceEquals(c,hpState)&&!Object.ReferenceEquals(c,mpState)&&!Object.ReferenceEquals(c,f12Help)){if(f==Color.Gray||f==SystemColors.GrayText)c.ForeColor=Color.FromArgb(158,151,135);else if(f==SystemColors.ControlText||f==Color.DarkBlue)c.ForeColor=Color.FromArgb(242,235,216);}}ThemeControls(c);}}
+        void ThemeControls(Control parent){foreach(Control c in parent.Controls){if(c is ClassicNavButton){ThemeControls(c);continue;}if(c is TextBox||c is ComboBox||c is NumericUpDown){c.BackColor=Color.FromArgb(242,235,216);c.ForeColor=Color.FromArgb(23,23,19);}else if(c is Button){c.BackColor=Color.FromArgb(70,66,56);c.ForeColor=Color.FromArgb(242,235,216);((Button)c).FlatStyle=FlatStyle.Flat;((Button)c).FlatAppearance.BorderColor=Color.FromArgb(119,112,95);}else if(c is TabPage||c is TableLayoutPanel||c is GroupBox||c is Panel){if(!(c is ITitleBarSurface)&&!(c is ClassicBevelPanel))c.BackColor=Color.FromArgb(53,51,44);c.ForeColor=Color.FromArgb(242,235,216);}else if(c is Label||c is CheckBox){Color f=c.ForeColor;if(f==Color.DarkGreen)c.ForeColor=Color.FromArgb(143,209,127);else if(f==Color.DarkRed)c.ForeColor=Color.FromArgb(255,138,132);else if(!Object.ReferenceEquals(c,hpState)&&!Object.ReferenceEquals(c,mpState)&&!Object.ReferenceEquals(c,f12Help)){if(f==Color.Gray||f==SystemColors.GrayText)c.ForeColor=Color.FromArgb(158,151,135);else if(f==SystemColors.ControlText||f==Color.DarkBlue)c.ForeColor=Color.FromArgb(242,235,216);}}ThemeControls(c);}}
         internal void SelectContentForSmoke(int index){SelectContent(index);Application.DoEvents();}
         internal bool ScrollPageToEndForSmoke(int index){
             SelectContent(index);Panel page=contentPanels[index];page.AutoScrollPosition=Point.Empty;
@@ -1111,6 +1202,10 @@ namespace UOPilotNew {
         protected override void WndProc(ref Message m){
             // WM_HOTKEY primeiro (comportamento pré-existente preservado).
             if(m.Msg==Native.WM_HOTKEY&&globalHotkeyManager.HandleHotkey(m.WParam.ToInt32()))return;
+            // IMPORTANTE: retornar SEM chamar base.WndProc depois de setar
+            // m.Result. O base.DefWndProc sobrescreveria HTCAPTION com o
+            // HTCLIENT do cliente. base.WndProc só roda para os casos não
+            // tratados aqui.
             if(m.Msg==WM_NCHITTEST){m.Result=(IntPtr)TitleBarHitTest(ScreenPointFromLParam(m.LParam));return;}
             if(m.Msg==WM_GETMINMAXINFO){HandleGetMinMaxInfo(m);return;}
             if(m.Msg==WM_NCLBUTTONDBLCLK&&m.WParam.ToInt32()==HTCAPTION){m.Result=IntPtr.Zero;ToggleMaximize();return;}
@@ -1122,8 +1217,15 @@ namespace UOPilotNew {
         protected override CreateParams CreateParams{
             get{CreateParams cp=base.CreateParams;cp.Style|=WS_THICKFRAME;return cp;}
         }
-        static Point ScreenPointFromLParam(IntPtr lParam){int raw=(int)lParam;return new Point(unchecked((short)(raw&0xFFFF)),unchecked((short)((raw>>16)&0xFFFF)));}
+        internal static Point ScreenPointFromLParam(IntPtr lParam){int raw=(int)lParam;return new Point(unchecked((short)(raw&0xFFFF)),unchecked((short)((raw>>16)&0xFFFF)));}
         int ScaleDpi(int value){return (value*DeviceDpi)/96;}
+        // Ponto de entrada compartilhado: o Form (via WndProc/WM_NCHITTEST) e
+        // TODAS as superfícies da barra de título (TitleBarSurface*, que o
+        // Windows escolhe como destino do WM_NCHITTEST por estarem sob o cursor)
+        // usam a MESMA lógica de arrasto. Sem isso o drag nunca dispara: o OS
+        // entrega o WM_NCHITTEST ao controle filho sob o cursor, e o filho
+        // retornaria HTCLIENT (painel/rótulo/botão) impedindo o HTCAPTION.
+        internal int TitleBarSurfaceHitTest(Point screen){return TitleBarHitTest(screen);}
         int TitleBarHitTest(Point screen){
             Point local=PointToClient(screen);
             int w=ClientSize.Width,h=ClientSize.Height;
@@ -1140,15 +1242,32 @@ namespace UOPilotNew {
                 if(left)return HTLEFT;
                 if(right)return HTRIGHT;
             }
-            // Área do header (42px): botões ⋮/min/max/close recebem HTCLIENT (o
-            // controle processa o clique); logo/perfil viram HTCAPTION (drag nativo
-            // + duplo clique maximiza/restaura + snap Aero).
-            if(local.Y>=0&&local.Y<ScaleDpi(42)&&w>0){
-                int cluster=ScaleDpi(128);
-                if(local.X>=w-cluster)return HTCLIENT;
+            // Área do título (TitleBarHeight px, descontando a faixa de borda
+            // tratada acima): os botões interativos (⋮ ─ ▢ ✕) recebem HTCLIENT
+            // para os cliques chegarem aos controles (medido pelas BOUNDS reais
+            // dos botões, sem cluster fixo — evita cobrir perfil e vãos entre
+            // botões); TODO o resto da barra é HTCAPTION (drag nativo + duplo
+            // clique maximiza/restaura + snap Aero).
+            if(local.Y>=0&&local.Y<ScaleDpi(TitleBarHeight)&&w>0){
+                if(IsOverTitleBarButton(local))return HTCLIENT;
                 return HTCAPTION;
             }
             return HTCLIENT;
+        }
+        // HTCLIENT apenas dentro da área física dos botões da barra. Usa a Bounds
+        // real de cada botão (RectangleToScreen) para não devolver HTCLIENT sobre
+        // o perfil nem sobre os vãos de margem entre os botões (esses viram
+        // HTCAPTION e arrastam).
+        bool IsOverTitleBarButton(Point local){
+            if(titleBarButtons==null)return false;
+            Point screen=PointToScreen(local);
+            for(int i=0;i<titleBarButtons.Length;i++){
+                Control b=titleBarButtons[i];
+                if(b==null||!b.Visible)continue;
+                Rectangle r=b.RectangleToScreen(b.ClientRectangle);
+                if(r.Contains(screen))return true;
+            }
+            return false;
         }
         void HandleGetMinMaxInfo(Message m){
             Native.MINMAXINFO mmi=(Native.MINMAXINFO)Marshal.PtrToStructure(m.LParam,typeof(Native.MINMAXINFO));

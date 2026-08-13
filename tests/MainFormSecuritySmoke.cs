@@ -40,14 +40,51 @@ class MainFormSecuritySmoke {
         MethodInfo hitTest=main.GetMethod("TitleBarHitTest",BindingFlags.Instance|BindingFlags.NonPublic);
         Need(hitTest!=null,"TitleBarHitTest ausente (WM_NCHITTEST da barra de título)");
         Control logoCtrl=Field<Control>(main,form,"headerLogo",hidden);
-        Point closeCenter=capClose.PointToScreen(new Point(capClose.Width/2,capClose.Height/2));
-        Need((int)hitTest.Invoke(form,new object[]{closeCenter})==1,"NCHITTEST: botão fechar deveria devolver HTCLIENT");
+        Control menuBtn=null;foreach(Control c in All(form))if(c.GetType().Name=="ClassicMenuButton"){menuBtn=c;break;}
+        Need(menuBtn!=null,"botão ⋮ ausente na barra de título");
+        Control[] captionButtons=new Control[]{capMin,capMax,capClose};
+        foreach(Control b in captionButtons){
+            Point bCenter=b.PointToScreen(new Point(b.Width/2,b.Height/2));
+            Need((int)hitTest.Invoke(form,new object[]{bCenter})==1,"NCHITTEST: botão de janela deveria devolver HTCLIENT");
+        }
+        Point menuCenter=menuBtn.PointToScreen(new Point(menuBtn.Width/2,menuBtn.Height/2));
+        Need((int)hitTest.Invoke(form,new object[]{menuCenter})==1,"NCHITTEST: menu ⋮ deveria devolver HTCLIENT");
         Point logoCenter=logoCtrl.PointToScreen(new Point(logoCtrl.Width/2,logoCtrl.Height/2));
         Need((int)hitTest.Invoke(form,new object[]{logoCenter})==2,"NCHITTEST: logo deveria devolver HTCAPTION (drag nativo)");
+        Point profileCenter=Field<Control>(main,form,"profileInfo",hidden).PointToScreen(new Point(50,20));
+        Need((int)hitTest.Invoke(form,new object[]{profileCenter})==2,"NCHITTEST: perfil deveria devolver HTCAPTION (drag nativo)");
         Point content=form.PointToScreen(new Point(10,200));
         Need((int)hitTest.Invoke(form,new object[]{content})==1,"NCHITTEST: conteúdo abaixo do header deveria devolver HTCLIENT");
         Point leftEdge=form.PointToScreen(new Point(0,200));
         Need((int)hitTest.Invoke(form,new object[]{leftEdge})==10,"NCHITTEST: borda esquerda deveria devolver HTLEFT (resize)");
+        // Varredura v20: TODA a faixa do título vira HTCAPTION (drag nativo)
+        // exceto os botões (⋮ ─ ▢ ✕), que ficam HTCLIENT para o clique chegar
+        // aos controles. O fix v20 reenvia o WM_NCHITTEST dos painéis/rótulos
+        // do header ao MainForm — sem isso o Windows entrega o hit-test ao
+        // controle filho sob o cursor e o arrasto nunca dispara.
+        Control[] interactive=new Control[]{menuBtn,capMin,capMax,capClose};
+        int dragSamples=0,buttonSamples=0;
+        for(int y=12;y<44;y+=8){
+            for(int x=10;x<form.ClientSize.Width-10;x+=8){
+                Point sp=form.PointToScreen(new Point(x,y));
+                bool overButton=false;foreach(Control b in interactive){Rectangle br=b.RectangleToScreen(b.ClientRectangle);if(br.Contains(sp)){overButton=true;break;}}
+                int ht=(int)hitTest.Invoke(form,new object[]{sp});
+                if(overButton){Need(ht==1,"NCHITTEST: varredura sobre botão deveria ser HTCLIENT em "+x+","+y+" (ht="+ht+")");buttonSamples++;}
+                else{Need(ht==2,"NCHITTEST: varredura da barra deveria ser HTCAPTION em "+x+","+y+" (ht="+ht+")");dragSamples++;}
+            }
+        }
+        Need(dragSamples>30,"NCHITTEST: região de arrasto cobrindo pouco da barra (amostras="+dragSamples+")");
+        Need(buttonSamples>0,"NCHITTEST: varredura não amostrou os botões da janela");
+        // Foto do Willbot como fundo da barra de título (v20): a logo embutida
+        // 96x64 é desenhada em "cover" preenchendo a faixa inteira.
+        form.Refresh();Application.DoEvents();
+        Control titleBackground=Field<Control>(main,form,"titleBarBackground",hidden);
+        Need(titleBackground!=null&&titleBackground.GetType().Name=="TitleBarBackgroundPanel","fundo da barra de título ausente");
+        PropertyInfo logoDrawn=titleBackground.GetType().GetProperty("LogoBackgroundDrawn",BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic);
+        Need(logoDrawn!=null,"TitleBarBackgroundPanel não expõe LogoBackgroundDrawn");
+        Need((bool)logoDrawn.GetValue(titleBackground,null),"foto do Willbot não desenhada no fundo da barra de título");
+        FieldInfo titleHeight=main.GetField("TitleBarHeight",BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static);
+        Need(titleHeight!=null&&(int)titleHeight.GetValue(null)>=46,"barra de título deveria ter >=46px para a foto respirar");
         Need(main.GetMethod("ToggleMaximize",hidden)!=null&&main.GetMethod("TitleBarHitTest",hidden)!=null,"WM_NCHITTEST/maximizar da barra de título ausentes");
         Need(main.GetField("status",hidden).GetValue(form)==null&&main.GetField("f12Help",hidden).GetValue(form)==null,"footer/status final legado ainda existe");
         Array nav=(Array)main.GetField("navigationButtons",hidden).GetValue(form);Panel[] pages=(Panel[])main.GetField("contentPanels",hidden).GetValue(form);Need(nav.Length==7&&pages.Length==7,"UI não possui 7 ClassicNavButton/páginas");
