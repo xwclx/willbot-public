@@ -244,13 +244,13 @@ namespace UOPilotNew {
         const bool DpiAwareManifest=true;
         long monkOperation,pushLootOperation;
         bool generalRunning; long generalOperation; bool generalStatusSubscribed;
-        Settings cfg; Profile currentProfile; bool profileActive,loadingUi; long generation,ammoOperation; IntPtr target=IntPtr.Zero; uint targetPid; Size calibratedSize;
+        Settings cfg; Profile currentProfile; bool profileActive,loadingUi; long generation,ammoOperation; IntPtr target=IntPtr.Zero; uint targetPid; Size calibratedSize; string lastObservedTitle;
         System.Threading.Timer timer; volatile bool running,recalibrating,operationCancelled,masterEnabled,fishingEnabled,fishingStopRequested,trainerRunning,slimeEnabled,monkEnabled;
         bool finalDisposeStarted,ammoStatusSubscribed,suppressAttachCombo,suppressProfileCombo,resumeTransition,hotkeysLoaded,hookInstalled;readonly object monitorGate=new object(),pushSnapshotGate=new object(); readonly HashSet<string> resizeRedetectAttempted=new HashSet<string>();
         readonly AutoFishingController fishingController=new AutoFishingController(); readonly TrainerInputController trainerInput=new TrainerInputController(); readonly PushLootController pushLootController=new PushLootController(); readonly SlimeTrainerController slimeController=new SlimeTrainerController(); readonly MonkTrainerController monkController=new MonkTrainerController(); readonly GeneralController generalController=new GeneralController(); readonly BattleListDetector battleListDetector=new BattleListDetector();
         ClientSelectionOverlay activeOverlay; PointSelectionOverlay activePointOverlay; int tickBusy; TextBox debug;
         Label profileInfo,pinIndicator,status=null,f12Help=null,hpInfo,mpInfo,hpState,mpState,fishingHotkeyHelp,trainerHotkeyHelp,fishingStatus,battleRegionState,slimeMotherState,slimeAttackState,slimeStatus,monkStatus,monkCalibrationState,ammoSourceState,ammoDestinationState,ammoStatus,pushLootDestinationState,pushLootStatus,pushLootHotkey,generalStatus,healStatus;
-        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled; ComboBox attachCombo,slimeButton,profileCombo; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow; TextBox monkTargetName; TableLayoutPanel ruleGrid;
+        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled; ComboBox attachCombo,slimeButton,profileCombo; Button profileDelete; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow; TextBox monkTargetName; TableLayoutPanel ruleGrid;
         CheckBox[] active=new CheckBox[3]; TextBox[] keys=new TextBox[3]; ComboBox[] manaMode=new ComboBox[3]; NumericUpDown[] threshold=new NumericUpDown[3],minimumMana=new NumericUpDown[3],cooldown=new NumericUpDown[3]; Label[] last=new Label[3];
         string[] lastRuleReason=new string[3];long[] lastRuleLogTicks=new long[3],sendFailureBackoffUntil=new long[3];
         CheckBox[] generalEnable=new CheckBox[4]; ComboBox[] generalKey=new ComboBox[4]; NumericUpDown[] generalInterval=new NumericUpDown[4]; ToolTip generalTooltip;
@@ -264,6 +264,11 @@ namespace UOPilotNew {
         Panel operationalStrip,workspace;
         ToolTip shellTooltip;
         System.Threading.Timer barRefreshTimer;int refreshState,refreshLoggedState;long lastRefreshStateLogTicks;
+        // Timer leve (1,5s) que observa o título da janela ANEXADA (mesmo HWND).
+        // Quando o personagem troca dentro da mesma janela (título muda), o perfil
+        // é trocado automaticamente via SwitchProfile. Só lê Native.Title (barato)
+        // e só é criado quando há alvo anexado.
+        const int ProfileWatchPeriodMs=1500;System.Threading.Timer profileWatchTimer;
         // Timer leve de reavaliação da licença (sem rede: lê runtime\license.json
         // do disco). Garante que expirar/revogar a assinatura durante a sessão
         // bloqueie os módulos Premium mesmo com o app aberto. Descartado no Dispose.
@@ -314,7 +319,7 @@ namespace UOPilotNew {
              Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileInfo=new Label();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}accountMenuLogoutItem=new MenuItem("Sair da conta");accountMenuLogoutItem.Click+=delegate{LogoutAccountFromUi();};menuItems.MenuItems.Add(accountMenuLogoutItem);menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
 
             operationalStrip=new ClassicBevelPanel();operationalStrip.Dock=DockStyle.Fill;operationalStrip.Margin=Padding.Empty;TableLayoutPanel stripGrid=Grid(1,5);stripGrid.Dock=DockStyle.Fill;stripGrid.Padding=new Padding(7,4,7,4);stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,32));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
-            hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);hpState.AutoEllipsis=true;stripGrid.Controls.Add(hpState,0,0);mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleLeft;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);mpState.AutoEllipsis=true;stripGrid.Controls.Add(mpState,0,1);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,3);TableLayoutPanel profileRow=Grid(2,1);profileRow.Dock=DockStyle.Fill;profileRow.Margin=Padding.Empty;profileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,52));profileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));Label profileLabel=new Label();profileLabel.Text="Perfil";profileLabel.Dock=DockStyle.Fill;profileLabel.TextAlign=ContentAlignment.MiddleLeft;profileRow.Controls.Add(profileLabel,0,0);profileCombo=new ComboBox();profileCombo.DropDownStyle=ComboBoxStyle.DropDownList;profileCombo.Dock=DockStyle.Fill;profileCombo.Margin=new Padding(0,2,0,2);profileCombo.SelectedIndexChanged+=ProfileComboChanged;profileRow.Controls.Add(profileCombo,1,0);stripGrid.Controls.Add(profileRow,0,4);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);PopulateProfileCombo();
+            hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);hpState.AutoEllipsis=true;stripGrid.Controls.Add(hpState,0,0);mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleLeft;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);mpState.AutoEllipsis=true;stripGrid.Controls.Add(mpState,0,1);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,3);TableLayoutPanel profileRow=Grid(3,1);profileRow.Dock=DockStyle.Fill;profileRow.Margin=Padding.Empty;profileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,52));profileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));profileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,28));Label profileLabel=new Label();profileLabel.Text="Perfil";profileLabel.Dock=DockStyle.Fill;profileLabel.TextAlign=ContentAlignment.MiddleLeft;profileRow.Controls.Add(profileLabel,0,0);profileCombo=new ComboBox();profileCombo.DropDownStyle=ComboBoxStyle.DropDownList;profileCombo.Dock=DockStyle.Fill;profileCombo.Margin=new Padding(0,2,0,2);profileCombo.SelectedIndexChanged+=ProfileComboChanged;profileRow.Controls.Add(profileCombo,1,0);profileDelete=new ClassicButton();profileDelete.Text="✕";profileDelete.Dock=DockStyle.Fill;profileDelete.Margin=new Padding(2,2,0,2);profileDelete.AccessibleName="Excluir perfil";profileDelete.Click+=ProfileDeleteClicked;shellTooltip.SetToolTip(profileDelete,"Excluir o perfil atual");profileRow.Controls.Add(profileDelete,2,0);stripGrid.Controls.Add(profileRow,0,4);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);PopulateProfileCombo();
 
             TableLayoutPanel navigation=Grid(7,1);navigation.Name="navigationBar";navigation.Dock=DockStyle.Top;navigation.Height=46;navigation.Padding=new Padding(5,3,5,3);navigation.Margin=Padding.Empty;for(int i=0;i<7;i++){navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/7));ClassicNavButton nav=new ClassicNavButton();nav.Name="nav"+navigationNames[i].Replace(" ","");nav.GlyphIndex=i;nav.Tag=i;nav.Dock=DockStyle.Fill;nav.Margin=new Padding(1,0,1,0);nav.AccessibleName=navigationNames[i];nav.Click+=NavigationClick;shellTooltip.SetToolTip(nav,navigationNames[i]);navigationButtons[i]=nav;navigation.Controls.Add(nav,i,0);}shell.Controls.Add(navigation,0,2);
             workspace=new Panel();workspace.Dock=DockStyle.Fill;workspace.Margin=Padding.Empty;workspace.BackColor=Color.FromArgb(36,35,31);contentHost=new ClassicBevelPanel();contentHost.Dock=DockStyle.Fill;contentHost.Padding=new Padding(3);workspace.Controls.Add(contentHost);shell.Controls.Add(workspace,0,3);
@@ -931,8 +936,8 @@ namespace UOPilotNew {
         void SwitchProfile(string name){
             if(cfg==null)return;
             bool created;Profile targetProfile=cfg.GetOrCreateProfile(name,out created);
-            if(currentProfile!=null&&string.Equals(targetProfile.Name,currentProfile.Name,StringComparison.OrdinalIgnoreCase)){Log("Perfil trocado para "+targetProfile.Name+" (no-op: mesmo perfil).");RefreshUi();return;}
-            string conflict;if(!ValidateBindingsForProfile(targetProfile,out conflict)){Log("Troca de perfil abortada: conflito de hotkey "+conflict+". Perfil e intent Heal anteriores preservados.");RefreshUi();return;}
+            if(currentProfile!=null&&string.Equals(targetProfile.Name,currentProfile.Name,StringComparison.OrdinalIgnoreCase)){UpdateLastObservedTitle();Log("Perfil trocado para "+targetProfile.Name+" (no-op: mesmo perfil).");RefreshUi();return;}
+            string conflict;if(!ValidateBindingsForProfile(targetProfile,out conflict)){UpdateLastObservedTitle();Log("Troca de perfil abortada: conflito de hotkey "+conflict+". Perfil e intent Heal anteriores preservados.");RefreshUi();return;}
             bool healIntent=masterEnabled;Profile oldProfile=currentProfile;
             StopBarRefresh();
             bool spellsStopped=StopSpellsOwned("troca de perfil");SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);
@@ -947,6 +952,7 @@ namespace UOPilotNew {
             string saveError;if(!Store.Save(cfg,out saveError))Log("Perfil trocado; persistência falhou: "+saveError);
             ReconcileHealState();
             if(!running)StartBarRefresh();
+            UpdateLastObservedTitle();
             Log("Perfil trocado para "+targetProfile.Name+".");
             RefreshUi();
         }
@@ -960,7 +966,77 @@ namespace UOPilotNew {
             bool pushStopped=StopPushLoot("troca de alvo/perfil"),fishingStopped=StopFishing(true,"troca de alvo/perfil"),slimeStopped=StopSlime("troca de alvo/perfil"),monkStopped=StopMonk("troca de alvo/perfil"),trainerStopped=StopTrainer("troca de alvo/perfil"),generalStopped=StopGeneral("troca de alvo/perfil");
             if(!pushStopped||!fishingStopped||!slimeStopped||!monkStopped||!trainerStopped||!generalStopped||!spellsStopped){target=oldTarget;targetPid=oldPid;currentProfile=oldProfile;profileActive=oldProfileActive;cfg.TargetTitle=oldTitle;cfg.TargetPid=oldCfgPid;SetMasterIntent(healIntent);ReconcileHealState();if(!healIntent)StartBarRefresh();Log("CRÍTICA: attach abortado; cleanup não confirmado. Alvo/Heal anteriores restaurados.");RefreshUi();return false;}
             if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();
-            bool created;Profile committed=cfg.GetOrCreateProfile(name,out created);Interlocked.Increment(ref generation);target=h;targetPid=pid;cfg.TargetTitle=title;cfg.TargetPid=pid;currentProfile=committed;profileActive=true;ResetProfileState();hpState.Text="";mpState.Text="";LoadProfileUi();SetMasterIntent(healIntent);string saveError;if(!Store.Save(cfg,out saveError))Log("Attach aplicado; persistência falhou: "+saveError);ReconcileHealState();if(!running)StartBarRefresh();Log("Attach two-phase concluído: "+name+(created?" criado.":" carregado.")+(healIntent?" Heal reconciliado.":" Heal off."));RefreshUi();return true;
+            bool created;Profile committed=cfg.GetOrCreateProfile(name,out created);Interlocked.Increment(ref generation);target=h;targetPid=pid;cfg.TargetTitle=title;cfg.TargetPid=pid;currentProfile=committed;profileActive=true;lastObservedTitle=title;StartProfileWatch();ResetProfileState();hpState.Text="";mpState.Text="";LoadProfileUi();SetMasterIntent(healIntent);string saveError;if(!Store.Save(cfg,out saveError))Log("Attach aplicado; persistência falhou: "+saveError);ReconcileHealState();if(!running)StartBarRefresh();Log("Attach two-phase concluído: "+name+(created?" criado.":" carregado.")+(healIntent?" Heal reconciliado.":" Heal off."));RefreshUi();return true;
+        }
+        // ---- Exclusão de perfil (botão ✕ na faixa operacional) ----
+        void ProfileDeleteClicked(object sender,EventArgs e){
+            if(cfg==null||cfg.Profiles==null)return;
+            if(cfg.Profiles.Count<=1){Log("Não é possível remover o único perfil.");return;}
+            if(currentProfile==null)return;
+            string name=currentProfile.Name;
+            if(string.IsNullOrEmpty(name))return;
+            if(MessageBox.Show(this,"Excluir o perfil \""+name+"\"?","Excluir perfil",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            DeleteProfile(name);
+        }
+        // Núcleo da exclusão: mesma sequência de segurança do SwitchProfile/Attach
+        // (cleanup confirmado antes de remover). Nunca remove o único perfil e
+        // preserva o intent Heal em todos os caminhos de erro.
+        void DeleteProfile(string name){
+            if(cfg==null||cfg.Profiles==null)return;
+            if(cfg.Profiles.Count<=1){Log("Não é possível remover o único perfil.");return;}
+            if(cfg.FindProfile(name)==null){Log("Perfil não encontrado: "+name);return;}
+            bool wasActive=currentProfile!=null&&string.Equals(currentProfile.Name,name,StringComparison.OrdinalIgnoreCase);
+            bool healIntent=masterEnabled;
+            StopBarRefresh();
+            bool spellsStopped=StopSpellsOwned("exclusão de perfil");SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);
+            bool pushStopped=StopPushLoot("exclusão de perfil"),fishingStopped=StopFishing(true,"exclusão de perfil"),slimeStopped=StopSlime("exclusão de perfil"),monkStopped=StopMonk("exclusão de perfil"),trainerStopped=StopTrainer("exclusão de perfil"),generalStopped=StopGeneral("exclusão de perfil");
+            if(!pushStopped||!fishingStopped||!slimeStopped||!monkStopped||!trainerStopped||!generalStopped||!spellsStopped){SetMasterIntent(healIntent);ReconcileHealState();if(!healIntent)StartBarRefresh();Log("CRÍTICA: exclusão de perfil abortada; cleanup não confirmado. Perfil e Heal anteriores preservados.");RefreshUi();return;}
+            if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();
+            if(!cfg.RemoveProfile(name)){SetMasterIntent(healIntent);ReconcileHealState();if(!healIntent)StartBarRefresh();Log("Exclusão de perfil cancelada: perfil não encontrado ou não é possível remover o único perfil.");RefreshUi();return;}
+            if(wasActive){
+                Profile fallback=null;
+                for(int i=0;i<cfg.Profiles.Count;i++)if(cfg.Profiles[i]!=null){fallback=cfg.Profiles[i];break;}
+                if(fallback==null){bool createdDummy;fallback=cfg.GetOrCreateProfile("Default",out createdDummy);}
+                SwitchProfile(fallback.Name);
+            }
+            string saveError;if(!Store.Save(cfg,out saveError))Log("Perfil excluído; persistência falhou: "+saveError);
+            PopulateProfileCombo();
+            RefreshUi();
+            Log("Perfil excluído: "+name+".");
+            ReconcileHealState();
+        }
+        // ---- Troca automática de perfil quando o personagem muda na mesma janela ----
+        void StartProfileWatch(){
+            StopProfileWatch();
+            if(finalDisposeStarted||!profileActive||target==IntPtr.Zero)return;
+            profileWatchTimer=new System.Threading.Timer(ProfileWatchTick,null,ProfileWatchPeriodMs,ProfileWatchPeriodMs);
+        }
+        void StopProfileWatch(){
+            System.Threading.Timer old=profileWatchTimer;profileWatchTimer=null;
+            if(old!=null){try{old.Dispose();}catch{}}
+        }
+        void UpdateLastObservedTitle(){
+            if(target!=IntPtr.Zero&&Native.IsWindow(target))lastObservedTitle=Native.Title(target);
+        }
+        // Roda no ThreadPool; só lê o título (barato) e marshals a troca para a UI.
+        void ProfileWatchTick(object state){
+            if(finalDisposeStarted||!profileActive||target==IntPtr.Zero||!Native.IsWindow(target))return;
+            string title=Native.Title(target);
+            if(string.Equals(title,lastObservedTitle,StringComparison.Ordinal))return;
+            lastObservedTitle=title;
+            if(ProfileNames.FromTitle(title)==null)return;
+            Ui(delegate{ProcessObservedTitle(title);});
+        }
+        // Processa um título observado (mesmo HWND). Troca via SwitchProfile quando
+        // o personagem do título difere do perfil atual. Título sem personagem
+        // (FromTitle null) ou mesmo personagem não disparam troca.
+        internal void ProcessObservedTitle(string title){
+            if(finalDisposeStarted||!profileActive||target==IntPtr.Zero)return;
+            string newName=ProfileNames.FromTitle(title);
+            if(newName==null)return;
+            if(currentProfile!=null&&string.Equals(newName,currentProfile.Name,StringComparison.OrdinalIgnoreCase))return;
+            Log("Personagem detectado: "+newName+" — perfil trocado.");
+            SwitchProfile(newName);
         }
         void SetMasterIntent(bool value){masterEnabled=value;if(master!=null&&master.Checked!=value){loadingUi=true;try{master.Checked=value;}finally{loadingUi=false;}}SetRuleControlsEnabled(value);}
         void ResetProfileState(){for(int i=0;i<3;i++){currentProfile.Rules[i].Last=DateTime.MinValue;lastRuleReason[i]=null;lastRuleLogTicks[i]=0;sendFailureBackoffUntil[i]=0;if(last[i]!=null)last[i].Text="aguardando";}resizeRedetectAttempted.Clear();}
@@ -1103,7 +1179,7 @@ namespace UOPilotNew {
         protected override void OnFormClosing(FormClosingEventArgs e){StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();fishingController.Stop();StopSlime("fechamento");StopMonk("fechamento");StopTrainer("fechamento");StopGeneral("fechamento");base.OnFormClosing(e);}
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(!finalDisposeStarted&&hotkeysLoaded&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(Handle,out error)&&error.Length>0)Log("Hotkeys: "+error);RefreshHotkeyUi();}}
         protected override void OnHandleDestroyed(EventArgs e){if(!finalDisposeStarted&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(IntPtr.Zero,true,out error)&&error.Length>0)Log("Hotkeys cleanup: "+error);RefreshHotkeyUi();}base.OnHandleDestroyed(e);}
-        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopProfileWatch();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
         protected override void OnShown(EventArgs e){base.OnShown(e);if(master!=null){master.CheckedChanged+=MasterHealChanged;TableLayoutPanel line=master.Parent as TableLayoutPanel;if(line!=null){healStatus=line.GetControlFromPosition(1,0) as Label;if(healStatus!=null)healStatus.Text="Heal desativado";}}if(!string.IsNullOrEmpty(cfg.TargetTitle))Log("Configuração carregada; alvo persistido requer nova seleção explícita.");RequireLoginIfNeeded();}
         void MasterHealChanged(object sender,EventArgs e){if(loadingUi)return;if(!GuardHealStartToggle(master))return;masterEnabled=master.Checked;if(masterEnabled&&running)return;ReconcileHealState();}
         protected override void OnClosed(EventArgs e){hotkeyCaptureCoordinator.Dispose();StopPushLoot("fechamento");base.OnClosed(e);}

@@ -251,6 +251,18 @@ namespace UOPilotNew {
         public Profile FindProfile(string name){for(int i=0;i<Profiles.Count;i++)if(string.Equals(Profiles[i].Name,name,StringComparison.OrdinalIgnoreCase))return Profiles[i];return null;}
         public static Profile CreateDefaultProfile(string name){Profile p=new Profile();p.Name=string.IsNullOrWhiteSpace(name)?"Default":name.Trim();NormalizeProfile(p);return p;}
         public Profile GetOrCreateProfile(string name,out bool created){Profile p=FindProfile(name);created=p==null;if(p==null){p=CreateDefaultProfile(name);Profiles.Add(p);}NormalizeProfile(p);return p;}
+        // Remove um perfil por nome (ignora caixa). Nunca remove o último perfil:
+        // a lista deve sempre manter ao menos 1 perfil. Retorna false quando o
+        // perfil não existe ou quando ele seria o único restante.
+        public bool RemoveProfile(string name){
+            if(Profiles==null)return false;
+            Profile found=null;
+            for(int i=0;i<Profiles.Count;i++)if(Profiles[i]!=null&&string.Equals(Profiles[i].Name,name,StringComparison.OrdinalIgnoreCase)){found=Profiles[i];break;}
+            if(found==null)return false;
+            if(Profiles.Count<=1)return false;
+            Profiles.Remove(found);
+            return true;
+        }
         public void Normalize(){bool disabledMp;NormalizeFromVersion(12,out disabledMp);}
         // Returns whether the persistent representation changed. Runtime-only
         // fields are intentionally excluded by XmlSerializer from this check.

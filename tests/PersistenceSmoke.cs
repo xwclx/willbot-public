@@ -47,7 +47,24 @@ class PersistenceSmoke {
             FakeFishing startFake=new FakeFishing();using(AutoFishingController c=new AutoFishingController(startFake,new FailOnceStarter())){string e;Need(!c.StartOneCycle(Snap(84,Water(),null,null),out e)&&e.IndexOf("worker",StringComparison.OrdinalIgnoreCase)>=0,"Thread.Start fake não falhou limpo");Need(c.StartOneCycle(Snap(85,Water(),null,null),out e),"controller não reutilizável: "+e);WaitStopped(c,1500);Need(c.Stop()&&startFake.Right==1&&startFake.Left==1,"reuso/cleanup não confirmou");}
             FakeFishing delayedFake=new FakeFishing();DelayedStarter delayed=new DelayedStarter();using(AutoFishingController c=new AutoFishingController(delayedFake,delayed)){string e;Need(c.Start(Snap(86,Water(),null,null),out e),e);Need(!c.Stop(),"worker Fishing ainda não iniciado deveria preservar estado para retry");delayed.Release();Need(c.Stop(),"retry após worker atrasado não confirmou parada");int after=delayedFake.Clicks;Thread.Sleep(300);Need(delayedFake.Clicks==after,"worker Fishing enviou input depois do Stop true");}
             FakeFishing cleanupFake=new FakeFishing();FailOnceCleanup cleanup=new FailOnceCleanup();using(AutoFishingController c=new AutoFishingController(cleanupFake,new FishingThreadStarter(),new AutomationCoordinator(),cleanup)){string e;Need(c.StartOneCycle(Snap(87,Water(),null,null),out e),e);WaitStopped(c,1500);Need(!c.Stop(),"cleanup Fishing falho foi reportado como sucesso");Need(c.Stop(),"retry após cleanup falho não confirmou parada");}
-            Console.WriteLine("SMOKE OK: XML antigo ignora CAP; fishing ilimitado, cancelamento e erros de segurança validados sem input real.");return 0;
+            // ---- RemoveProfile: roundtrip (remove, salva, recarrega; mantém >=1) ----
+            Settings del=new Settings();del.GetOrCreateProfile("DelA",out made);del.GetOrCreateProfile("DelB",out made);
+            Need(del.Profiles.Count==2,"setup RemoveProfile falhou");
+            Need(del.RemoveProfile("dela"),"RemoveProfile não removeu (case-insensitive)");
+            Need(del.FindProfile("DelA")==null&&del.Profiles.Count==1,"RemoveProfile não removeu o perfil correto");
+            Need(!del.RemoveProfile("DelB"),"RemoveProfile permitiu remover o único perfil");
+            Need(del.Profiles.Count==1,"recusa de remover o único perfil alterou a lista");
+            Need(!del.RemoveProfile("Inexistente")&&del.Profiles.Count==1,"RemoveProfile de nome inexistente deveria retornar false sem alterar a lista");
+            Profile delReadd=Settings.CreateDefaultProfile("DelA");del.Profiles.Add(delReadd);
+            Need(Store.SaveTo(del,path,out error),error);
+            Settings delLoaded=Store.LoadFrom(path,out notice,false);
+            Need(delLoaded.FindProfile("DelA")!=null&&delLoaded.FindProfile("DelB")!=null,"perfis de teste não persistidos");
+            Need(delLoaded.RemoveProfile("dela"),"RemoveProfile não removeu no roundtrip");
+            Need(Store.SaveTo(delLoaded,path,out error),error);
+            Settings delReloaded=Store.LoadFrom(path,out notice,false);
+            Need(delReloaded.FindProfile("DelA")==null&&delReloaded.FindProfile("DelB")!=null,"perfil excluído reapareceu após reload");
+            Need(!delReloaded.RemoveProfile("DelB")&&delReloaded.Profiles.Count==1,"roundtrip violou a regra de ao menos 1 perfil");
+            Console.WriteLine("SMOKE OK: XML antigo ignora CAP; fishing ilimitado, cancelamento, erros de segurança e RemoveProfile roundtrip validados sem input real.");return 0;
         } catch(Exception ex){Console.Error.WriteLine("SMOKE FALHOU: "+ex.Message);return 1;}
         finally {try{File.Delete(path);}catch{}try{File.Delete(path+".bak");}catch{}try{File.Delete(path+".legacy.bak");}catch{}}
     }

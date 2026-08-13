@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
 using UOPilotNew;
@@ -318,6 +319,71 @@ class MainFormSecuritySmoke {
         // Trocar para o mesmo perfil é no-op seguro.
         profileCombo.SelectedIndex=idxBeta;Application.DoEvents();
         Need(String.Equals(((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Name,"PerfilBeta",StringComparison.Ordinal),"seleção do mesmo perfil deveria ser no-op");
-        Console.WriteLine("MAINFORM SECURITY SMOKE OK: contrato UI v12, edição FREE/Premium, bloqueio de starts, STOP ALL e seletor de PERFIL validados.");return 0;
+        // ---- Exclusão de perfil: caminho RemoveProfile + botão na faixa operacional ----
+        MethodInfo removeProfileMethod=typeof(Settings).GetMethod("RemoveProfile",new Type[]{typeof(string)});
+        Need(removeProfileMethod!=null&&removeProfileMethod.ReturnType==typeof(bool),"Settings.RemoveProfile(string) ausente/retorno inválido");
+        FieldInfo profileDeleteField=main.GetField("profileDelete",hidden);
+        Need(profileDeleteField!=null,"botão de exclusão de perfil ausente (profileDelete)");
+        Button profileDeleteBtn=(Button)profileDeleteField.GetValue(form);
+        Need(profileDeleteBtn!=null&&profileDeleteBtn.Visible&&profileDeleteBtn.Width>=24&&profileDeleteBtn.Height>0,"botão de exclusão de perfil invisível ou pequeno demais");
+        Need(profileDeleteBtn.AccessibleName.IndexOf("Excluir",StringComparison.OrdinalIgnoreCase)>=0,"botão de exclusão de perfil sem nome acessível 'Excluir'");
+        MethodInfo deleteProfileMethod=main.GetMethod("DeleteProfile",hidden);Need(deleteProfileMethod!=null,"DeleteProfile ausente no MainForm");
+        // Deletar o ÚNICO perfil é recusado.
+        Settings soloSettings=new Settings();bool createdSolo;soloSettings.GetOrCreateProfile("Solo",out createdSolo);
+        Need(!(bool)removeProfileMethod.Invoke(soloSettings,new object[]{"solo"}),"RemoveProfile permitiu remover o único perfil");
+        Need(soloSettings.Profiles.Count==1,"exclusão do único perfil alterou a lista");
+        // Deletar perfil NÃO ativo: remove da lista e salva (roundtrip via Store).
+        Settings delSettings=new Settings();Profile delAlpha=Settings.CreateDefaultProfile("DelAlpha"),delBeta=Settings.CreateDefaultProfile("DelBeta");delSettings.Profiles.Add(delAlpha);delSettings.Profiles.Add(delBeta);
+        Need((bool)removeProfileMethod.Invoke(delSettings,new object[]{"delalpha"}),"RemoveProfile não removeu perfil (case-insensitive)");
+        Need(delSettings.FindProfile("DelAlpha")==null&&delSettings.Profiles.Count==1,"RemoveProfile não removeu exatamente o perfil alvo");
+        Type storeType=app.GetType("UOPilotNew.Store",true);
+        MethodInfo storeSaveTo=storeType.GetMethod("SaveTo",BindingFlags.Public|BindingFlags.Static,null,new Type[]{typeof(Settings),typeof(string),typeof(string).MakeByRefType()},null);
+        Need(storeSaveTo!=null,"Store.SaveTo ausente");
+        string delPath=Path.Combine(Path.GetTempPath(),"uopilotnew-mainform-del-smoke.xml");
+        object[] saveDelArgs={delSettings,delPath,null};
+        Need((bool)storeSaveTo.Invoke(null,saveDelArgs),"persistência do perfil excluído falhou");
+        MethodInfo storeLoadFrom=storeType.GetMethod("LoadFrom",BindingFlags.Public|BindingFlags.Static,null,new Type[]{typeof(string),typeof(string).MakeByRefType(),typeof(bool)},null);
+        Need(storeLoadFrom!=null,"Store.LoadFrom ausente");
+        object[] loadDelArgs={delPath,null,false};
+        Settings reloadedDel=(Settings)storeLoadFrom.Invoke(null,loadDelArgs);
+        Need(reloadedDel.FindProfile("DelAlpha")==null&&reloadedDel.FindProfile("DelBeta")!=null,"perfil excluído reapareceu no reload");
+        Need(!(bool)removeProfileMethod.Invoke(reloadedDel,new object[]{"DelBeta"}),"RemoveProfile permitiu remover o único perfil no reload");
+        Need(reloadedDel.Profiles.Count>=1,"reload ficou sem perfil");
+        try{File.Delete(delPath);}catch{}
+        // Caminho real da UI (DeleteProfile) em perfil não-ativo: remove sem derrubar o atual.
+        deleteProfileMethod.Invoke(form,new object[]{"PerfilAlpha"});
+        Need(cfg2.FindProfile("PerfilAlpha")==null,"DeleteProfile não removeu o perfil não-ativo");
+        Need(String.Equals(((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Name,"PerfilBeta",StringComparison.Ordinal),"DeleteProfile de perfil não-ativo mudou o perfil atual");
+        // ---- Detector de troca automática de personagem (mesma janela) ----
+        FieldInfo lastObservedField=main.GetField("lastObservedTitle",hidden);Need(lastObservedField!=null,"campo lastObservedTitle ausente (detector)");
+        MethodInfo processTitle=main.GetMethod("ProcessObservedTitle",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);Need(processTitle!=null,"detector ProcessObservedTitle ausente");
+        FieldInfo targetField=main.GetField("target",hidden);IntPtr savedTarget=(IntPtr)targetField.GetValue(form);
+        main.GetField("profileActive",hidden).SetValue(form,true);
+        targetField.SetValue(form,form.Handle);
+        Profile gamma=Settings.CreateDefaultProfile("PerfilGamma");gamma.Rules[0].HpThresholdPercent=55;cfg2.Profiles.Add(gamma);
+        main.GetMethod("PopulateProfileCombo",hidden).Invoke(form,null);Application.DoEvents();
+        processTitle.Invoke(form,new object[]{"DeusOLD - PerfilGamma"});Application.DoEvents();
+        Need(String.Equals(((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Name,"PerfilGamma",StringComparison.Ordinal),"detector de mudança de título não trocou o perfil via SwitchProfile");
+        Need(threshold[0].Value==55,"perfil detectado automaticamente não foi carregado (threshold 55)");
+        // Título sem personagem (FromTitle null) não dispara troca.
+        processTitle.Invoke(form,new object[]{"Willbot"});Application.DoEvents();
+        Need(String.Equals(((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Name,"PerfilGamma",StringComparison.Ordinal),"título sem personagem não deveria trocar o perfil");
+        // O timer dedicado (ProfileWatchTick) observa o mesmo HWND e dispara SwitchProfile.
+        MethodInfo watchTick=main.GetMethod("ProfileWatchTick",hidden);Need(watchTick!=null,"ProfileWatchTick ausente (timer de observação)");
+        FieldInfo watchTimerField=main.GetField("profileWatchTimer",hidden);Need(watchTimerField!=null,"profileWatchTimer ausente");
+        using(Form fakeWindow=new Form()){
+            fakeWindow.Text="DeusOLD - PerfilDelta";
+            fakeWindow.CreateControl();
+            Profile delta=Settings.CreateDefaultProfile("PerfilDelta");delta.Rules[0].HpThresholdPercent=60;cfg2.Profiles.Add(delta);
+            lastObservedField.SetValue(form,"DeusOLD - PerfilGamma");
+            targetField.SetValue(form,fakeWindow.Handle);
+            main.GetField("profileActive",hidden).SetValue(form,true);
+            watchTick.Invoke(form,new object[]{null});Application.DoEvents();
+            Need(String.Equals(((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Name,"PerfilDelta",StringComparison.Ordinal),"tick de observação de título não disparou a troca automática");
+            Need(String.Equals((string)lastObservedField.GetValue(form),"DeusOLD - PerfilDelta",StringComparison.Ordinal),"tick não atualizou lastObservedTitle");
+            Need(threshold[0].Value==60,"perfil trocado pelo tick não foi carregado (threshold 60)");
+        }
+        targetField.SetValue(form,savedTarget);
+        Console.WriteLine("MAINFORM SECURITY SMOKE OK: contrato UI v12, edição FREE/Premium, bloqueio de starts, STOP ALL, seletor de PERFIL, exclusão de perfil e detector de troca automática validados.");return 0;
     }catch(Exception ex){Console.Error.WriteLine("MAINFORM SECURITY FAIL: "+ex);return 1;}finally{if(form!=null)form.Dispose();}}
 }
