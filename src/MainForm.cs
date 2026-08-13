@@ -270,7 +270,7 @@ namespace UOPilotNew {
         const int LicenseReevaluationPeriodMs=60000;System.Threading.Timer licenseTimer;
         readonly SpellInputController spellInputController=new SpellInputController();
         readonly GlobalKeyboardHook keyboardHook=new GlobalKeyboardHook();readonly GlobalHotkeyManager globalHotkeyManager;readonly HotkeyCaptureCoordinator hotkeyCaptureCoordinator=new HotkeyCaptureCoordinator();readonly AutomationSupervisor automationSupervisor;HotkeySettingsSave hotkeySettingsSave=Store.Save;TextBox[] hotkeyCapture=new TextBox[3];CheckBox[] hotkeyEnabled=new CheckBox[3];Label[] hotkeyState=new Label[3];string[] hotkeyEditorError={"","",""};TextBox toolsHotkeyCapture;Label toolsHotkeyState;
-        readonly EditionGate editionGate;readonly KeyAuthPlanProvider licenseProvider;Label[] editionNotices;Button[] activateButtons;
+        readonly EditionGate editionGate;readonly KeyAuthPlanProvider licenseProvider;Label[] editionNotices;Button[] activateButtons;MenuItem accountMenuLogoutItem;
         public MainForm():this((IPlanProvider)null){}
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,HotkeySettingsSave settingsSave):this(hotkeyPlatform,(IPlanProvider)null){hotkeySettingsSave=settingsSave??Store.Save;}
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform):this(hotkeyPlatform,(IPlanProvider)null){}
@@ -296,7 +296,7 @@ namespace UOPilotNew {
             TableLayoutPanel shell=Grid(1,4);shell.Dock=DockStyle.Fill;shell.BackColor=Color.FromArgb(36,35,31);shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,42));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,92));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,46));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             ClassicBevelPanel header=new ClassicBevelPanel();header.Dock=DockStyle.Fill;header.Margin=Padding.Empty;TableLayoutPanel headerGrid=Grid(4,1);headerGrid.Dock=DockStyle.Fill;headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,42));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,92));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,38));
             headerLogo=new HeaderLogoPanel();headerLogo.Dock=DockStyle.Fill;headerLogo.Margin=Padding.Empty;headerLogo.AccessibleName="Willbot logo";headerGrid.Controls.Add(headerLogo,0,0);headerGrid.SetColumnSpan(headerLogo,2);
-             Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileInfo=new Label();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
+             Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileInfo=new Label();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}accountMenuLogoutItem=new MenuItem("Sair da conta");accountMenuLogoutItem.Click+=delegate{LogoutAccountFromUi();};menuItems.MenuItems.Add(accountMenuLogoutItem);menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
 
             operationalStrip=new ClassicBevelPanel();operationalStrip.Dock=DockStyle.Fill;operationalStrip.Margin=Padding.Empty;TableLayoutPanel stripGrid=Grid(2,3);stripGrid.Dock=DockStyle.Fill;stripGrid.Padding=new Padding(7,4,7,4);stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,24));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,22));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
             hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);stripGrid.Controls.Add(hpState,0,0);mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleRight;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);stripGrid.Controls.Add(mpState,1,0);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,1);stripGrid.SetColumnSpan(attachLabel,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,2);stripGrid.SetColumnSpan(attachCombo,2);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);
@@ -405,9 +405,14 @@ namespace UOPilotNew {
                 activate.Dock=DockStyle.Top;
                 activate.Height=28;
                 activate.Margin=new Padding(8,2,8,2);
-                activate.Click+=delegate{ActivateLicenseFromUi();};
                 activate.AccessibleName="Ativar chave";
-                if(shellTooltip!=null)shellTooltip.SetToolTip(activate,"Ativar/renovar a assinatura Willbot Premium");
+                ContextMenu activateMenu=new ContextMenu();
+                MenuItem loginItem=new MenuItem("Entrar com e-mail e senha");loginItem.Click+=delegate{OpenAccountLogin();};
+                MenuItem createItem=new MenuItem("Criar conta");createItem.Click+=delegate{OpenAccountRegister();};
+                MenuItem keyItem=new MenuItem("Ativar com chave");keyItem.Click+=delegate{ActivateLicenseFromUi();};
+                activateMenu.MenuItems.Add(loginItem);activateMenu.MenuItems.Add(createItem);activateMenu.MenuItems.Add(keyItem);
+                activate.Click+=delegate{activateMenu.Show(activate,new Point(0,activate.Height));};
+                if(shellTooltip!=null)shellTooltip.SetToolTip(activate,"Entrar com conta ou ativar/renovar a assinatura Willbot Premium");
                 page.Controls.Add(activate);
                 activateButtons[index]=activate;
             }
@@ -446,14 +451,73 @@ namespace UOPilotNew {
                 }
             }
         }
+        void OpenAccountLogin(){
+            // Provider fake (testes): no-op para não abrir modal que travaria o smoke.
+            if(licenseProvider==null)return;
+            using(LoginForm form=new LoginForm(licenseProvider.Gate,false)){
+                DialogResult result=form.ShowDialog(this);
+                if(result==DialogResult.OK){
+                    ApplyAccountSuccessUi("Login realizado. Conta conectada; módulos Premium liberados.");
+                }
+            }
+        }
+        void OpenAccountRegister(){
+            if(licenseProvider==null)return;
+            using(LoginForm form=new LoginForm(licenseProvider.Gate,true)){
+                DialogResult result=form.ShowDialog(this);
+                if(result==DialogResult.OK){
+                    ApplyAccountSuccessUi("Conta criada. Módulos Premium liberados.");
+                }
+            }
+        }
+        // Pós-sucesso de conta: mesmo padrão do ActivateLicenseFromUi existente.
+        void ApplyAccountSuccessUi(string message){
+            if(licenseProvider==null)return;
+            licenseProvider.Refresh();
+            ApplyEditionUi();
+            RefreshAutomationStateUi();
+            RefreshUi();
+            LogLicenseStatus();
+            Log(message);
+        }
+        // Sair da conta: derruba Premium como na expiração (STOP nos módulos
+        // pagos) e apaga o cache local. Sem conta logada é no-op seguro.
+        void LogoutAccountFromUi(){
+            if(licenseProvider==null)return;
+            LicenseGate gate=licenseProvider.Gate;
+            if(!gate.HasAccountSession)return;
+            StopPremiumModules("Sair da conta");
+            gate.Logout();
+            licenseProvider.Refresh();
+            ApplyEditionUi();
+            RefreshAutomationStateUi();
+            RefreshUi();
+            LogLicenseStatus();
+            Log("Você saiu da conta. Módulos Premium bloqueados.");
+        }
+        void UpdateAccountMenuState(){
+            if(accountMenuLogoutItem==null)return;
+            bool hasAccount=licenseProvider!=null&&licenseProvider.Gate.HasAccountSession;
+            accountMenuLogoutItem.Enabled=hasAccount;
+        }
+        void UpdateProfileInfoTooltip(){
+            if(profileInfo==null||shellTooltip==null)return;
+            string tip=profileActive?"Perfil ativo: "+currentProfile.Name:"Perfil: nenhum (anexe um alvo)";
+            if(licenseProvider!=null&&licenseProvider.Gate.HasAccountSession){
+                string email=licenseProvider.Gate.AccountEmail;
+                if(email.Length>0)tip+=" | Conta: "+email;
+            }
+            shellTooltip.SetToolTip(profileInfo,tip);
+        }
         void LogLicenseStatus(){
             if(licenseProvider==null)return;
             LicenseGate gate=licenseProvider.Gate;
             string when=gate.ExpiryUtc.HasValue?" — expira em "+gate.ExpiryUtc.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm"):"";
+            string account=gate.HasAccountSession?" — Conta: "+gate.AccountEmail:"";
             switch(gate.State){
-                case LicenseState.Active:Log("Licença: Premium ativa"+when);break;
-                case LicenseState.OfflineGrace:Log("Licença: Premium em carência offline"+when);break;
-                case LicenseState.Expired:Log("Licença: expirada"+when);break;
+                case LicenseState.Active:Log("Licença: Premium ativa"+account+when);break;
+                case LicenseState.OfflineGrace:Log("Licença: Premium em carência offline"+account+when);break;
+                case LicenseState.Expired:Log("Licença: expirada"+account+when);break;
                 case LicenseState.NotConfigured:Log("Licença: Free — ativação não configurada");break;
                 case LicenseState.NetworkFault:Log("Licença: Free — falha de rede na última verificação");break;
                 default:Log("Licença: Free — chave não ativada");break;
@@ -933,7 +997,7 @@ namespace UOPilotNew {
         static string ConsolidatedReading(Bar bar,Reading r){string source=ReadingSource(bar);if(r==null||!r.Valid)return "leitura inválida — "+source;string value=r.Number!=null&&r.Number.Valid?r.Number.Current+"/"+r.Number.Maximum:"número indisponível";return value+" ("+r.Percent+"%) — "+source;}
         void ShowReading(bool life,Reading r,string prefix,bool writeLog){Bar bar=life?cfg.HP:cfg.MP;string display=ConsolidatedReading(bar,r);string text=r!=null&&r.Valid?display+" | vazio "+r.EmptyWidth+" / largura "+r.UsableWidth+" | confiança geometria "+r.Confidence+"%":display+" | "+(r==null?"resultado ausente":r.Error);if(r!=null&&r.Valid)text+=r.Number==null?" | resultado numérico ausente":r.Number.Valid?" | confiança número "+r.Number.Confidence+"%":" | "+r.Number.Error;string compact=r!=null&&r.Valid?(life?"Vida "+r.Percent+"%":"Mana "+r.Percent+"%"):(life?"Vida --":"Mana --");if(life){hpInfo.Text="HP: "+text;hpState.Text=compact;}else{mpInfo.Text="MP: "+text;mpState.Text=compact;}if(writeLog)Log(prefix+": "+text);}
         void SyncRules(){if(currentProfile==null)return;for(int i=0;i<3;i++){currentProfile.Rules[i].Active=active[i].Checked;currentProfile.Rules[i].HpThresholdPercent=(int)threshold[i].Value;currentProfile.Rules[i].ManaMode=(ManaMode)manaMode[i].SelectedIndex;currentProfile.Rules[i].MinimumMana=(int)minimumMana[i].Value;currentProfile.Rules[i].Cooldown=(int)cooldown[i].Value;}}
-        void RefreshUi(){Rectangle r;string s="Nenhum alvo selecionado.";if(target!=IntPtr.Zero&&Native.Client(target,out r))s="Alvo: "+Native.Title(target)+" | HWND 0x"+target.ToInt64().ToString("X")+" | cliente "+r.Width+" x "+r.Height;PopulateAttachCombo();if(profileInfo!=null){profileInfo.Text=profileActive?currentProfile.Name:"Sem perfil";shellTooltip.SetToolTip(profileInfo,profileActive?"Perfil ativo: "+currentProfile.Name:"Perfil: nenhum (anexe um alvo)");}if(status!=null)status.Text="Barras: Vida "+BarState(cfg.HP)+" | Mana "+BarState(cfg.MP)+" | STOP "+HotkeyStatusText(globalHotkeyManager.Status(GlobalHotkeyAction.StopAll))+".";if(hpState!=null){if(string.IsNullOrEmpty(hpState.Text))hpState.Text=BarSelectionState(cfg.HP);if(string.IsNullOrEmpty(mpState.Text))mpState.Text=BarSelectionState(cfg.MP);}UpdateFishingPointStates();UpdateFishingControls();UpdateTrainerUi();UpdateGeneralUiState();RefreshHotkeyUi();UpdatePushLootUi();if(masterEnabled)ReconcileHealState();}
+        void RefreshUi(){Rectangle r;string s="Nenhum alvo selecionado.";if(target!=IntPtr.Zero&&Native.Client(target,out r))s="Alvo: "+Native.Title(target)+" | HWND 0x"+target.ToInt64().ToString("X")+" | cliente "+r.Width+" x "+r.Height;PopulateAttachCombo();if(profileInfo!=null){profileInfo.Text=profileActive?currentProfile.Name:"Sem perfil";UpdateProfileInfoTooltip();}if(status!=null)status.Text="Barras: Vida "+BarState(cfg.HP)+" | Mana "+BarState(cfg.MP)+" | STOP "+HotkeyStatusText(globalHotkeyManager.Status(GlobalHotkeyAction.StopAll))+".";if(hpState!=null){if(string.IsNullOrEmpty(hpState.Text))hpState.Text=BarSelectionState(cfg.HP);if(string.IsNullOrEmpty(mpState.Text))mpState.Text=BarSelectionState(cfg.MP);}UpdateFishingPointStates();UpdateFishingControls();UpdateTrainerUi();UpdateGeneralUiState();RefreshHotkeyUi();UpdatePushLootUi();if(masterEnabled)ReconcileHealState();UpdateAccountMenuState();}
         string BarState(Bar b){return b.Set?"ok":"pendente";}
         string BarSelectionState(Bar b){if(!b.Set)return "não selecionado";return (calibratedSize.IsEmpty?"selecionado (validar)":"aguardando leitura")+" — "+ReadingSource(b);}
         bool Save(){SyncRules();SyncFishing();SyncTrainer();if(!SyncGeneral()){Log("Configuração não salva: corrija a tecla inválida em Macros gerais.");return false;}string error;if(Store.Save(cfg,out error)){Log("Configuração salva.");return true;}Log("Falha ao salvar configuração: "+ShortError(error));return false;}

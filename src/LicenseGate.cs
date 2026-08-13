@@ -146,6 +146,197 @@ namespace UOPilotNew {
             return false;
         }
 
+        // Login por e-mail/senha (modo conta). Salva cache com AuthMode=account
+        // em caso de sucesso. A senha nunca é persistida nem entra em mensagens.
+        public bool TryLogin(string email, string password, out string message) {
+            return AuthenticateAccount(false, email, password, null, out message);
+        }
+
+        // Cadastro por e-mail/senha + chave de licença (modo conta). Salva cache
+        // com AuthMode=account em caso de sucesso.
+        public bool TryRegister(string email, string password, string licenseKey, out string message) {
+            return AuthenticateAccount(true, email, password, licenseKey, out message);
+        }
+
+        // Fluxo comum de register/login. Mantém as mesmas garantias do
+        // TryActivate: config presente, fail-closed em resposta sem expiry,
+        // HWID da máquina atual, UTC.
+        bool AuthenticateAccount(bool isRegister, string email, string password, string licenseKey, out string message) {
+            message = "";
+            if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = isRegister ? "Informe e-mail, senha e chave de licença" : "Informe e-mail e senha";
+                return false;
+            }
+            if (isRegister && string.IsNullOrEmpty(licenseKey)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Informe a chave de licença";
+                return false;
+            }
+            string hwid = hwidProvider.GetHwid();
+            LicencaResult result = isRegister ? server.Register(email, password, licenseKey, hwid)
+                                              : server.Login(email, password, hwid);
+            if (result.NotConfigured) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            if (result.NetworkFault) {
+                State = LicenseState.NetworkFault;
+                ExpiryUtc = null;
+                message = "Sem conexão com o servidor de licença. Verifique sua internet e tente novamente.";
+                return false;
+            }
+            if (result.Success) {
+                // success=true exige expiração presente (mesmo fail-closed do
+                // TryActivate: nunca concede Premium sem expiry).
+                if (!result.ExpiryUtc.HasValue) {
+                    State = LicenseState.NotActivated;
+                    ExpiryUtc = null;
+                    message = "Resposta inválida do servidor — tente novamente";
+                    return false;
+                }
+                DateTime now = NormalizeUtc(nowProvider());
+                DateTime expiry = new DateTime(result.ExpiryUtc.Value.Ticks, DateTimeKind.Utc);
+                LicenseCacheData data = new LicenseCacheData();
+                data.Key = ""; // modo conta não guarda chave de ativação
+                data.Hwid = hwid;
+                data.ExpiryTicks = expiry.Ticks;
+                data.LastContactTicks = now.Ticks;
+                data.AuthMode = "account";
+                data.Email = email;          // somente exibição
+                data.SessionId = result.SessionId;
+                store.Save(data);
+                State = LicenseState.Active;
+                ExpiryUtc = expiry;
+                message = isRegister ? "Conta criada com sucesso" : "Login realizado com sucesso";
+                return true;
+            }
+            State = LicenseState.NotActivated;
+            ExpiryUtc = null;
+            message = string.IsNullOrEmpty(result.Message) ? (isRegister ? "Falha no cadastro" : "Falha no login") : result.Message;
+            return false;
+        }
+
+        // Leitura da sessão de conta salva (somente exibição). O e-mail nunca é
+        // usado em verificação; serve para a UI mostrar quem está logado. Não
+        // faz rede: lê o cache local da mesma forma que Evaluate.
+        public bool HasAccountSession {
+            get {
+                try {
+                    LicenseCacheData cache = store.Load();
+                    return cache != null &&
+                           string.Equals(cache.AuthMode, "account", StringComparison.OrdinalIgnoreCase);
+                } catch {
+                    return false;
+                }
+            }
+        }
+
+        // E-mail da conta logada (somente exibição); string vazia quando não há
+        // sessão de conta. Nunca participa de nenhuma verificação de licença.
+        public string AccountEmail {
+            get {
+                try {
+                    LicenseCacheData cache = store.Load();
+                    if (cache != null &&
+                        string.Equals(cache.AuthMode, "account", StringComparison.OrdinalIgnoreCase)) {
+                        return string.IsNullOrEmpty(cache.Email) ? "" : cache.Email;
+                    }
+                } catch {
+                }
+                return "";
+            }
+        }
+
+        // Logout: apaga o cache local e volta para NotActivated/Free. Não faz
+        // rede; se a conta precisa ser revalidada, o usuário loga novamente.
+        public void Logout() {
+            try { store.Clear(); } catch { }
+            State = LicenseState.NotActivated;
+            ExpiryUtc = null;
+        }
+
+        // Relogin silencioso pela sessão salva (opcional, com rede). Em caso de
+        // sessão inválida/revogada no servidor, o cache é apagado e o estado cai
+        // para NotActivated (exige login de novo). Nunca bloqueia o app: a
+        // reavaliação periódica continua local.
+        public bool TryRefreshSession(out string message) {
+            message = "";
+            if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            LicenseCacheData cache = store.Load();
+            if (cache == null || !string.Equals(cache.AuthMode, "account", StringComparison.OrdinalIgnoreCase)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Não há sessão de conta salva";
+                return false;
+            }
+            string hwid = hwidProvider.GetHwid();
+            if (!string.Equals(cache.Hwid, hwid, StringComparison.Ordinal)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                try { store.Clear(); } catch { }
+                message = "Sessão de conta vinculada a outro computador";
+                return false;
+            }
+            if (string.IsNullOrEmpty(cache.SessionId)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Sessão de conta inválida — faça login novamente";
+                return false;
+            }
+            LicencaResult result = server.RefreshSession(cache.SessionId, hwid);
+            if (result.NotConfigured) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            if (result.NetworkFault) {
+                State = LicenseState.NetworkFault;
+                ExpiryUtc = null;
+                message = "Sem conexão com o servidor de licença. Verifique sua internet e tente novamente.";
+                return false;
+            }
+            if (result.Success) {
+                if (!result.ExpiryUtc.HasValue) {
+                    // Fail-closed: resposta sem expiry não renova nada.
+                    State = LicenseState.NotActivated;
+                    ExpiryUtc = null;
+                    message = "Resposta inválida do servidor — tente novamente";
+                    return false;
+                }
+                DateTime now = NormalizeUtc(nowProvider());
+                cache.LastContactTicks = now.Ticks;
+                cache.ExpiryTicks = new DateTime(result.ExpiryUtc.Value.Ticks, DateTimeKind.Utc).Ticks;
+                if (!string.IsNullOrEmpty(result.SessionId)) cache.SessionId = result.SessionId;
+                store.Save(cache);
+                Evaluate();
+                message = "Sessão renovada";
+                return IsPremium;
+            }
+            // Sessão inválida/revogada: derruba para NotActivated e pede login.
+            try { store.Clear(); } catch { }
+            State = LicenseState.NotActivated;
+            ExpiryUtc = null;
+            message = string.IsNullOrEmpty(result.Message) ? "Sessão inválida — faça login novamente" : result.Message;
+            return false;
+        }
+
         // Reavalia localmente (sem rede, nunca bloqueia) e retorna se Premium
         // está vigente. Se a última ativação falhou por rede (NetworkFault),
         // apenas reavalia o cache existente dentro da janela de grace.

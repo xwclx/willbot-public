@@ -103,6 +103,30 @@ class MainFormSecuritySmoke {
         MethodInfo activateAction=main.GetMethod("ActivateLicenseFromUi",hidden);Need(activateAction!=null,"ActivateLicenseFromUi ausente");
         activateAction.Invoke(form,null); // provider fake: no-op sem gate, não pode travar/crashar
         for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(activateButtons[i]!=null&&activateButtons[i].Visible&&activateButtons[i].Text.IndexOf("Ativar chave",StringComparison.OrdinalIgnoreCase)>=0,"botão Ativar chave ausente na página "+i);else Need(activateButtons[i]==null||!activateButtons[i].Visible,"página livre "+i+" não deve exibir botão Ativar chave");}
+        // ---- Conta Willbot: LoginForm alcançável + caminhos Entrar/Criar conta ----
+        Type loginType=app.GetType("UOPilotNew.LoginForm",true);Need(loginType!=null,"LoginForm ausente");
+        Need(loginType.GetField("loginButton",hidden)!=null,"LoginForm sem botão Entrar");
+        Need(loginType.GetField("registerButton",hidden)!=null,"LoginForm sem botão Criar conta");
+        Need(loginType.GetField("loginEmailBox",hidden)!=null&&loginType.GetField("loginPasswordBox",hidden)!=null&&loginType.GetField("registerKeyBox",hidden)!=null,"LoginForm sem campos de conta");
+        Need(loginType.GetConstructor(BindingFlags.Instance|BindingFlags.Public,null,new Type[]{typeof(LicenseGate)},null)!=null,"construtor LoginForm(LicenseGate) ausente");
+        Need(main.GetMethod("OpenAccountLogin",hidden)!=null&&main.GetMethod("OpenAccountRegister",hidden)!=null,"caminho de conta ausente no MainForm");
+        Need(main.GetMethod("LogoutAccountFromUi",hidden)!=null,"Sair da conta ausente no MainForm");
+        Form lf=null;try{
+            lf=(Form)loginType.GetConstructor(BindingFlags.Instance|BindingFlags.Public,null,new Type[]{typeof(LicenseGate)},null).Invoke(new object[]{new LicenseGate()});
+            lf.CreateControl();Application.DoEvents();
+            bool hasEntrar=false,hasCriar=false;foreach(Control c in All(lf)){
+                if(String.Equals(c.Text,"Entrar",StringComparison.OrdinalIgnoreCase))hasEntrar=true;
+                if(c.Text.IndexOf("Criar conta",StringComparison.OrdinalIgnoreCase)>=0)hasCriar=true;
+            }
+            Need(hasEntrar&&hasCriar,"LoginForm sem abas Entrar/Criar conta");
+            // Logout sem conta é no-op (não crasha) com provider fake; caminhos de
+            // conta são no-op (evitam modal no smoke); fluxo por chave continua.
+            main.GetMethod("LogoutAccountFromUi",hidden).Invoke(form,null);
+            main.GetMethod("OpenAccountLogin",hidden).Invoke(form,null);
+            main.GetMethod("OpenAccountRegister",hidden).Invoke(form,null);
+            activateAction.Invoke(form,null);
+            Need(main.GetField("activateButtons",hidden)!=null,"activateButtons removido (fluxo por chave)");
+        }finally{if(lf!=null)lf.Dispose();}
         Need(!master.Enabled,"Heal master deve estar desabilitado na versão gratuita");
         Need(((CheckBox)main.GetField("pushLootEnabled",hidden).GetValue(form)).Enabled==false,"Push Loot checkbox deve estar desabilitado na versão gratuita");
         Need(main.GetMethod("ApplyEditionUi",hidden)!=null&&main.GetMethod("EditionBlocked",hidden)!=null,"helpers de edition ausentes");

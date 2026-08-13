@@ -14,11 +14,19 @@ namespace UOPilotNew {
         public string Hwid;
         public long ExpiryTicks;
         public long LastContactTicks;
+        // "key" ou "account". Arquivos antigos sem o campo são tratados como
+        // "key" (retrocompatível). Modo conta não guarda chave de ativação.
+        public string AuthMode;
+        // Somente exibição (modo conta): não é usado em nenhuma verificação.
+        public string Email;
+        // Sessão da conta (modo conta): usada para relogin silencioso.
+        public string SessionId;
     }
 
     public interface ILicenseStore {
         LicenseCacheData Load();
         void Save(LicenseCacheData data);
+        void Clear();
     }
 
     // Cache local com escrita atômica (temp + File.Replace). Arquivo ausente ou
@@ -59,12 +67,29 @@ namespace UOPilotNew {
             }
         }
 
-        // JSON simples serializado à mão (sem dependências).
+        // Remove o cache local (logout). Best-effort: apagar o arquivo não pode
+        // derrubar o app.
+        public void Clear() {
+            try {
+                if (File.Exists(path)) File.Delete(path);
+                string temp = path + ".tmp";
+                if (File.Exists(temp)) File.Delete(temp);
+            } catch {
+                // Logout continua válido em memória mesmo se o arquivo resistir.
+            }
+        }
+
+        // JSON simples serializado à mão (sem dependências). Os campos novos são
+        // sempre escritos; o parser trata arquivos antigos sem eles como "key".
         static string Serialize(LicenseCacheData data) {
+            string mode = string.IsNullOrEmpty(data.AuthMode) ? "key" : data.AuthMode;
             return "{\"key\":\"" + JsonEscape(data.Key) +
                    "\",\"hwid\":\"" + JsonEscape(data.Hwid) +
                    "\",\"expiryTicks\":" + data.ExpiryTicks.ToString() +
-                   ",\"lastContactTicks\":" + data.LastContactTicks.ToString() + "}";
+                   ",\"lastContactTicks\":" + data.LastContactTicks.ToString() +
+                   ",\"authMode\":\"" + JsonEscape(mode) + "\"" +
+                   ",\"email\":\"" + JsonEscape(data.Email) + "\"" +
+                   ",\"sessionId\":\"" + JsonEscape(data.SessionId) + "\"}";
         }
 
         static LicenseCacheData Parse(string text) {
@@ -75,6 +100,12 @@ namespace UOPilotNew {
             if (string.IsNullOrEmpty(data.Hwid)) return null;
             if (!TryGetLong(text, "expiryTicks", out data.ExpiryTicks)) return null;
             if (!TryGetLong(text, "lastContactTicks", out data.LastContactTicks)) return null;
+            // Campos novos são opcionais: arquivo antigo (sem eles) continua
+            // válido e é tratado como modo chave.
+            data.AuthMode = GetString(text, "authMode");
+            if (string.IsNullOrEmpty(data.AuthMode)) data.AuthMode = "key";
+            data.Email = GetString(text, "email");
+            data.SessionId = GetString(text, "sessionId");
             return data;
         }
 
