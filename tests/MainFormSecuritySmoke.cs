@@ -133,6 +133,19 @@ class MainFormSecuritySmoke {
                 if(c.Text.IndexOf("Criar conta",StringComparison.OrdinalIgnoreCase)>=0)hasCriar=true;
             }
             Need(hasEntrar&&hasCriar,"LoginForm sem abas Entrar/Criar conta");
+            // "Lembrar e-mail e senha": o checkbox existe na aba Entrar (não há
+            // checkbox na aba Criar conta) e o campo rememberCheckBox existe.
+            bool hasRemember=false;foreach(Control c in All(lf)){if(c is CheckBox&&String.Equals(c.Text,"Lembrar e-mail e senha",StringComparison.OrdinalIgnoreCase))hasRemember=true;}
+            Need(hasRemember,"aba Entrar sem checkbox 'Lembrar e-mail e senha'");
+            Need(loginType.GetField("rememberCheckBox",hidden)!=null,"LoginForm sem campo rememberCheckBox");
+            // RememberMe expõe o contrato Save/Load/Clear por reflexão (o smoke
+            // funcional de roundtrip/cifra roda em RememberMeSmoke).
+            Type rememberType=app.GetType("UOPilotNew.RememberMe",true);Need(rememberType!=null,"RememberMe ausente");
+            Need(rememberType.GetMethod("Save",new Type[]{typeof(string),typeof(string)})!=null,"RememberMe.Save(string,string) ausente");
+            Need(rememberType.GetMethod("Clear",Type.EmptyTypes)!=null,"RememberMe.Clear() ausente");
+            MethodInfo rememberLoad=rememberType.GetMethod("Load",new Type[]{typeof(string).MakeByRefType(),typeof(string).MakeByRefType()});
+            Need(rememberLoad!=null&&rememberLoad.ReturnType==typeof(bool),"RememberMe.Load(out,out) ausente");
+            Need(rememberType.GetConstructor(BindingFlags.Instance|BindingFlags.Public,null,new Type[]{typeof(string)},null)!=null,"construtor RememberMe(string path) ausente");
             // Logout sem conta é no-op (não crasha) com provider fake; caminhos de
             // conta são no-op (evitam modal no smoke); fluxo por chave continua.
             main.GetMethod("LogoutAccountFromUi",hidden).Invoke(form,null);

@@ -18,6 +18,11 @@ $editionTest = Join-Path $env:TEMP 'UOPilotNew.EditionGateSmoke.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke EditionGate falhou.' }
 & $editionTest
 if ($LASTEXITCODE -ne 0) { throw 'Smoke EditionGate falhou.' }
+$rememberTest = Join-Path $env:TEMP 'UOPilotNew.RememberMeSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $rememberTest) /r:System.Security.dll (Join-Path $root 'src\RememberMe.cs') (Join-Path $root 'tests\RememberMeSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke RememberMe falhou.' }
+& $rememberTest (Join-Path $env:TEMP 'uopilotnew-remember-smoke.dat')
+if ($LASTEXITCODE -ne 0) { throw 'Smoke RememberMe falhou.' }
 $licenseTest = Join-Path $env:TEMP 'UOPilotNew.LicenseSmoke.exe'
 & $csc /nologo /target:exe ("/out:" + $licenseTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll /r:System.Runtime.Serialization.dll (Join-Path $root 'src\PlanProvider.cs') (Join-Path $root 'src\LicenseConfig.cs') (Join-Path $root 'src\LicenseHwid.cs') (Join-Path $root 'src\LicenseClient.cs') (Join-Path $root 'src\LicenseCache.cs') (Join-Path $root 'src\LicenseGate.cs') (Join-Path $root 'src\KeyAuthPlanProvider.cs') (Join-Path $root 'tests\LicenseSmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke License falhou.' }
@@ -111,7 +116,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Smoke de blockers de segurança falhou.' }
 # MainForm/security roda contra o executável de PRODUÇÃO (sem SMOKE): o smoke
 # verifica que o construtor de bypass de login NÃO existe no exe vendido.
 $mainSecurityTest = Join-Path (Split-Path -Parent $prodApp) 'UOPilotNew.MainFormSecuritySmoke.exe'
-& $csc /nologo /target:exe ("/out:" + $mainSecurityTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll ("/r:" + $prodApp) (Join-Path $root 'tests\MainFormSecuritySmoke.cs')
+& $csc /nologo /target:exe ("/out:" + $mainSecurityTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.Security.dll ("/r:" + $prodApp) (Join-Path $root 'tests\MainFormSecuritySmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke MainForm/security falhou.' }
 & $mainSecurityTest $prodApp
 if ($LASTEXITCODE -ne 0) { throw 'Smoke MainForm/security falhou.' }

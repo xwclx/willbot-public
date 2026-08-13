@@ -13,7 +13,7 @@ if (Test-Path -LiteralPath $staleRuntime) { Remove-Item -LiteralPath $staleRunti
 $cmd = Get-Command csc.exe -ErrorAction SilentlyContinue
 if ($cmd) { $csc = $cmd.Source } else { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
 if (!(Test-Path -LiteralPath $csc)) { throw 'csc.exe (.NET Framework 4) não foi encontrado.' }
-$refs = @('System.Windows.Forms.dll','System.Drawing.dll','System.Xml.dll','System.Core.dll','System.Runtime.Serialization.dll')
+$refs = @('System.Windows.Forms.dll','System.Drawing.dll','System.Xml.dll','System.Core.dll','System.Runtime.Serialization.dll','System.Security.dll')
 $refArgs = $refs | ForEach-Object { '/r:' + $_ }
 $manifest = Join-Path $root 'app.manifest'
 if (!(Test-Path -LiteralPath $manifest)) { throw 'app.manifest não foi encontrado.' }
@@ -70,7 +70,7 @@ if ($ownerId.Length -gt 0 -or $appName.Length -gt 0 -or $freeKey.Length -gt 0 -o
 } elseif (Test-Path -LiteralPath $licenseGenPath) {
     Remove-Item -LiteralPath $licenseGenPath -Force
 }
-$src = @('Program.cs','Native.cs','Model.cs','PlanProvider.cs','LicenseConfig.cs','LicenseHwid.cs','LicenseClient.cs','LicenseCache.cs','LicenseGate.cs','KeyAuthPlanProvider.cs','ActivationForm.cs','LoginForm.cs','GlobalHotkeyManager.cs','HotkeyCaptureCoordinator.cs','AutomationSupervisor.cs','HealRuleEvaluator.cs','AutomationCoordinator.cs','InputCoordinator.cs','SpellInputController.cs','AutoFishingController.cs','TrainerInputController.cs','PushLootController.cs','SlimeTrainerController.cs','BattleListDetector.cs','BattleListVision.cs','MonkTrainerController.cs','GeneralController.cs','BarNumberReader.cs','BarReader.cs','BarDetector.cs','ClientSelectionOverlay.cs','PointSelectionOverlay.cs','MainForm.cs') | ForEach-Object { Join-Path $root ('src\' + $_) }
+$src = @('Program.cs','Native.cs','Model.cs','PlanProvider.cs','LicenseConfig.cs','LicenseHwid.cs','LicenseClient.cs','LicenseCache.cs','LicenseGate.cs','KeyAuthPlanProvider.cs','ActivationForm.cs','LoginForm.cs','RememberMe.cs','GlobalHotkeyManager.cs','HotkeyCaptureCoordinator.cs','AutomationSupervisor.cs','HealRuleEvaluator.cs','AutomationCoordinator.cs','InputCoordinator.cs','SpellInputController.cs','AutoFishingController.cs','TrainerInputController.cs','PushLootController.cs','SlimeTrainerController.cs','BattleListDetector.cs','BattleListVision.cs','MonkTrainerController.cs','GeneralController.cs','BarNumberReader.cs','BarReader.cs','BarDetector.cs','ClientSelectionOverlay.cs','PointSelectionOverlay.cs','MainForm.cs') | ForEach-Object { Join-Path $root ('src\' + $_) }
 if (Test-Path -LiteralPath $licenseGenPath) { $src += $licenseGenPath }
 # Ícones de navegação e marca embutidos como recursos manifest
 # (gerados por assets\build-icons.ps1 e assets\build-appicon.ps1).

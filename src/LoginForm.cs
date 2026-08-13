@@ -22,6 +22,7 @@ namespace UOPilotNew {
         Button loginButton;
         Button registerButton;
         Button cancelButton;
+        CheckBox rememberCheckBox;
         Label forgotLink;
         bool forgotLinkEnabled;
         Label statusLabel;
@@ -121,6 +122,11 @@ namespace UOPilotNew {
             }
             AcceptButton = tabs.SelectedIndex == 1 ? registerButton : loginButton;
 
+            // Se o usuário marcou "Lembrar e-mail e senha" num login anterior,
+            // restaura o par e deixa o checkbox marcado. Falha (arquivo ausente,
+            // corrompido, DPAPI indisponível) é silenciosa e apenas não preenche.
+            LoadRememberedCredentials();
+
             // "Criar conta" usa o PACOTE de chaves gratuitas (LicenseConfig.
             // FreeKeys): o campo de chave foi removido — o cliente só digita
             // e-mail+senha e o programa tenta cada chave até uma funcionar.
@@ -136,12 +142,13 @@ namespace UOPilotNew {
             TableLayoutPanel panel = new TableLayoutPanel();
             panel.Dock = DockStyle.Fill;
             panel.ColumnCount = 1;
-            panel.RowCount = 5;
+            panel.RowCount = 6;
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
             panel.Controls.Add(FieldLabel("E-mail/usuário"), 0, 0);
             loginEmailBox = FieldBox();
@@ -150,6 +157,16 @@ namespace UOPilotNew {
             loginPasswordBox = FieldBox();
             loginPasswordBox.UseSystemPasswordChar = true;
             panel.Controls.Add(loginPasswordBox, 0, 3);
+            // "Lembrar e-mail e senha": guarda o par com DPAPI em
+            // runtime\remember.dat. Marcado salva no login, desmarcado apaga.
+            // A senha nunca é logada nem ecoada em mensagens.
+            rememberCheckBox = new CheckBox();
+            rememberCheckBox.Text = "Lembrar e-mail e senha";
+            rememberCheckBox.Dock = DockStyle.Fill;
+            rememberCheckBox.ForeColor = Color.FromArgb(201, 192, 170);
+            rememberCheckBox.Margin = new Padding(0, 2, 0, 0);
+            rememberCheckBox.TextAlign = ContentAlignment.MiddleLeft;
+            panel.Controls.Add(rememberCheckBox, 0, 4);
             // Link "Esqueci minha senha" (aba Entrar): abre um prompt simples
             // pedindo o e-mail e chama o forgot em ThreadPool. Sem configuração
             // o link é desabilitado e vira um aviso discreto.
@@ -167,7 +184,7 @@ namespace UOPilotNew {
                 forgotLink.Cursor = Cursors.Default;
             }
             forgotLink.Enabled = forgotLinkEnabled;
-            panel.Controls.Add(forgotLink, 0, 4);
+            panel.Controls.Add(forgotLink, 0, 5);
             page.Controls.Add(panel);
 
             loginButton = new ClassicButton();
@@ -237,6 +254,23 @@ namespace UOPilotNew {
         public void SelectTab(bool register) {
             if (tabs == null) return;
             tabs.SelectedIndex = register ? 1 : 0;
+        }
+
+        // Preenche e-mail/senha salvos por "Lembrar e-mail e senha" e marca o
+        // checkbox. Best-effort e silencioso: a senha nunca entra em logs ou
+        // mensagens; se o arquivo for corrompido/ilegível, apenas não preenche.
+        void LoadRememberedCredentials() {
+            if (rememberCheckBox == null || loginEmailBox == null || loginPasswordBox == null) return;
+            try {
+                string email, password;
+                if (new RememberMe().Load(out email, out password)) {
+                    loginEmailBox.Text = email;
+                    loginPasswordBox.Text = password;
+                    rememberCheckBox.Checked = true;
+                }
+            } catch {
+                // Nunca quebrar a abertura do login por causa do remember.
+            }
         }
 
         bool EnsureConfigured() {
@@ -365,6 +399,9 @@ namespace UOPilotNew {
             SetButtonsEnabled(false);
             SetStatus(busyText, Color.FromArgb(224, 168, 57));
             bool capturedRegister = isRegister;
+            // Captura o estado do checkbox agora (na UI); a persistência do
+            // remember roda apenas no login bem-sucedido e fora de logs.
+            bool capturedRemember = rememberCheckBox != null && rememberCheckBox.Checked;
             string capturedEmail = email;
             string capturedPassword = password;
             ThreadPool.QueueUserWorkItem(delegate {
@@ -384,6 +421,16 @@ namespace UOPilotNew {
                         SetButtonsEnabled(true);
                         SetStatus(message, ok ? Color.FromArgb(143, 209, 127) : Color.FromArgb(255, 138, 132));
                         if (ok) {
+                            // "Lembrar e-mail e senha": marcado salva o par
+                            // (senha cifrada com DPAPI); desmarcado apaga.
+                            // NUNCA salva em cadastro (Criar conta).
+                            if (!capturedRegister) {
+                                if (capturedRemember) {
+                                    new RememberMe().Save(capturedEmail, capturedPassword);
+                                } else {
+                                    new RememberMe().Clear();
+                                }
+                            }
                             DialogResult = DialogResult.OK;
                         }
                     }));
