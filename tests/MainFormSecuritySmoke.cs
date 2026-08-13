@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Reflection;
 using System.Windows.Forms;
 using UOPilotNew;
@@ -21,6 +22,61 @@ class MainFormSecuritySmoke {
         Need(main.GetField("status",hidden).GetValue(form)==null&&main.GetField("f12Help",hidden).GetValue(form)==null,"footer/status final legado ainda existe");
         Array nav=(Array)main.GetField("navigationButtons",hidden).GetValue(form);Panel[] pages=(Panel[])main.GetField("contentPanels",hidden).GetValue(form);Need(nav.Length==7&&pages.Length==7,"UI não possui 7 ClassicNavButton/páginas");
         for(int i=0;i<7;i++)Need(nav.GetValue(i)!=null&&nav.GetValue(i).GetType().Name=="ClassicNavButton","navegação "+i+" não é ClassicNavButton");
+        // ---- Ícones de navegação embutidos (v14) ----
+        Type navType=nav.GetValue(0).GetType();
+        FieldInfo artVersion=navType.GetField("ArtVersion",BindingFlags.Public|BindingFlags.Static);
+        Need(artVersion!=null&&(int)artVersion.GetValue(null)>=4,"ArtVersion de ClassicNavButton não publicado/atualizado (v14)");
+        string[] iconResources={"Willbot.Icons.General","Willbot.Icons.Heal","Willbot.Icons.AutoFishing","Willbot.Icons.Trainer","Willbot.Icons.Tools","Willbot.Icons.Debug","Willbot.Icons.Hotkeys"};
+        string[] manifestResources=app.GetManifestResourceNames();
+        foreach(string resource in iconResources)Need(Array.IndexOf(manifestResources,resource)>=0,"recurso de ícone ausente: "+resource);
+        foreach(string resource in iconResources){
+            bool autoOrTrainer=resource=="Willbot.Icons.AutoFishing"||resource=="Willbot.Icons.Trainer";
+            using(System.IO.Stream stream=app.GetManifestResourceStream(resource)){
+                Need(stream!=null,"recurso de ícone não decodifica stream: "+resource);
+                using(Bitmap icon=new Bitmap(stream)){
+                    Need(icon.Width==92&&icon.Height==92,"ícone "+resource+" deve ser 92x92");
+                    Need(icon.PixelFormat==PixelFormat.Format32bppArgb,"ícone "+resource+" deve ser Format32bppArgb");
+                    // near border: cantos e pontos médios das bordas não podem ter fundo opaco
+                    Point[] border={new Point(1,1),new Point(90,1),new Point(1,90),new Point(90,90),new Point(46,1),new Point(46,90),new Point(1,46),new Point(90,46)};
+                    int borderOpaque=0;foreach(Point p in border)if(icon.GetPixel(p.X,p.Y).A>=80)borderOpaque++;
+                    Need(borderOpaque<=1,"ícone "+resource+" ainda possui fundo opaco na borda");
+                    if(autoOrTrainer)Need(borderOpaque==0,"ícone "+resource+" com fundo opaco predominante no quadrado");
+                    // centro (quadrado 24x24) precisa conter conteúdo do ícone
+                    int centerOpaque=0;for(int py=34;py<58;py++)for(int px=34;px<58;px++)if(icon.GetPixel(px,py).A>128)centerOpaque++;
+                    Need(centerOpaque>32,"ícone "+resource+" sem conteúdo no quadrado central");
+                }
+            }
+        }
+        // ---- Logo do header e ícone do aplicativo (v15) ----
+        string[] brandResources={"Willbot.Icons.Logo","Willbot.Icons.AppIcon"};
+        foreach(string resource in brandResources)Need(Array.IndexOf(manifestResources,resource)>=0,"recurso de marca ausente: "+resource);
+        using(System.IO.Stream logoStream=app.GetManifestResourceStream("Willbot.Icons.Logo")){
+            Need(logoStream!=null,"recurso logo não decodifica stream");
+            using(Bitmap logo=new Bitmap(logoStream)){
+                Need(logo.PixelFormat==PixelFormat.Format32bppArgb,"logo do header deve ser Format32bppArgb");
+                Need(logo.Width>=64&&logo.Height>=32,"logo do header deve estar em grade >= 96x64");
+                // cantos e pontos médios das bordas sem fundo preto opaco
+                Point[] border={new Point(0,0),new Point(logo.Width-1,0),new Point(0,logo.Height-1),new Point(logo.Width-1,logo.Height-1),new Point(logo.Width/2,0),new Point(logo.Width/2,logo.Height-1),new Point(0,logo.Height/2),new Point(logo.Width-1,logo.Height/2)};
+                int borderOpaque=0;foreach(Point p in border)if(logo.GetPixel(p.X,p.Y).A>=80)borderOpaque++;
+                Need(borderOpaque==0,"logo do header ainda possui fundo preto opaco nas bordas");
+                // conteúdo dourado presente na área central
+                int logoContent=0;for(int py=logo.Height/4;py<3*logo.Height/4;py++)for(int px=logo.Width/4;px<3*logo.Width/4;px++)if(logo.GetPixel(px,py).A>128)logoContent++;
+                Need(logoContent>32,"logo do header sem conteúdo central");
+            }
+        }
+        using(System.IO.Stream iconStream=app.GetManifestResourceStream("Willbot.Icons.AppIcon")){
+            Need(iconStream!=null,"recurso app.ico não decodifica stream");
+            using(Icon appIcon=new Icon(iconStream)){
+                Need(appIcon.Width>0&&appIcon.Height>0,"app.ico inválido ao carregar como System.Drawing.Icon");
+            }
+            iconStream.Position=0;
+            using(System.IO.BinaryReader reader=new System.IO.BinaryReader(iconStream)){
+                int reserved=reader.ReadUInt16(),type=reader.ReadUInt16(),count=reader.ReadUInt16();
+                Need(reserved==0&&type==1,"app.ico não possui header ICO válido");
+                Need(count>=4,"app.ico deve ser multi-resolução (>=4 tamanhos)");
+            }
+        }
+        Need(form.Icon!=null&&form.Icon.Width>0&&form.Icon.Height>0,"Form.Icon (janela/taskbar) não carregado do recurso embutido");
         int visible=0;foreach(Panel p in pages)if(p.Visible)visible++;Need(visible==1,"deve haver exatamente uma página visível");
 
         CheckBox[] general=(CheckBox[])main.GetField("generalEnable",hidden).GetValue(form);Need(general.Length==4,"General não possui 4 toggles");foreach(CheckBox t in general)Need(t.GetType().Name=="ClassicToggleButton"&&t.Text=="Start","toggle General não iniciou em Start");Need(main.GetMethod("GeneralToggleChanged",hidden)!=null,"toggles General não possuem transição Start/Stop");
@@ -41,9 +97,27 @@ class MainFormSecuritySmoke {
         Label[] notices=(Label[])main.GetField("editionNotices",hidden).GetValue(form);Need(notices!=null&&notices.Length==7,"editionNotices ausente");
         MethodInfo selectPage=main.GetMethod("SelectContentForSmoke",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);
         for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(notices[i]!=null&&notices[i].Visible&&notices[i].Text.IndexOf("Bloqueado na versão gratuita",StringComparison.Ordinal)>=0,"aviso de bloqueio ausente na página "+i);else Need(notices[i]==null||!notices[i].Visible,"página livre "+i+" não deve exibir aviso de bloqueio");}
+        // ---- Botão "Ativar chave" nas páginas bloqueadas (integração KeyAuth UI) ----
+        FieldInfo activateField=main.GetField("activateButtons",hidden);Need(activateField!=null,"activateButtons ausente");
+        Button[] activateButtons=(Button[])activateField.GetValue(form);Need(activateButtons!=null&&activateButtons.Length==7,"activateButtons ausente");
+        MethodInfo activateAction=main.GetMethod("ActivateLicenseFromUi",hidden);Need(activateAction!=null,"ActivateLicenseFromUi ausente");
+        activateAction.Invoke(form,null); // provider fake: no-op sem gate, não pode travar/crashar
+        for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(activateButtons[i]!=null&&activateButtons[i].Visible&&activateButtons[i].Text.IndexOf("Ativar chave",StringComparison.OrdinalIgnoreCase)>=0,"botão Ativar chave ausente na página "+i);else Need(activateButtons[i]==null||!activateButtons[i].Visible,"página livre "+i+" não deve exibir botão Ativar chave");}
         Need(!master.Enabled,"Heal master deve estar desabilitado na versão gratuita");
         Need(((CheckBox)main.GetField("pushLootEnabled",hidden).GetValue(form)).Enabled==false,"Push Loot checkbox deve estar desabilitado na versão gratuita");
         Need(main.GetMethod("ApplyEditionUi",hidden)!=null&&main.GetMethod("EditionBlocked",hidden)!=null,"helpers de edition ausentes");
+        // ---- Timer de reavaliação periódica da licença (Blocker 2) ----
+        // Não depende de tempo real: verifica o contrato (campo timer + método de
+        // reavaliação) e que com provider fake injetado (licenseProvider==null) a
+        // chamada direta é no-op e não crasha.
+        FieldInfo licenseTimerField=main.GetField("licenseTimer",hidden);
+        Need(licenseTimerField!=null,"licenseTimer ausente");
+        Need(licenseTimerField.GetValue(form)==null,"licenseTimer não deveria rodar com provider fake injetado");
+        MethodInfo reevaluate=main.GetMethod("ReevaluateLicense",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);
+        Need(reevaluate!=null,"ReevaluateLicense ausente");
+        object editionBefore=gate.GetType().GetProperty("Edition").GetValue(gate,null);
+        reevaluate.Invoke(form,null);
+        Need(gate.GetType().GetProperty("Edition").GetValue(gate,null).ToString()==editionBefore.ToString(),"ReevaluateLicense alterou Edition com provider fake");
         // hotkeys/emergência permanecem livres
         foreach(CheckBox t in general)Need(t.Enabled,"General deve permanecer acessível na versão gratuita");
         foreach(TextBox c in captures)Need(c.Enabled,"edição de hotkeys deve permanecer acessível na versão gratuita");
@@ -77,7 +151,11 @@ class MainFormSecuritySmoke {
         Need(!(bool)trainerInput.GetType().GetProperty("IsRunning").GetValue(trainerInput,null)&&!(bool)main.GetField("trainerRunning",hidden).GetValue(form),"nenhum worker de Trainer deve iniciar na versão gratuita");
 
         MethodInfo select=main.GetMethod("SelectContentForSmoke",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);FieldInfo selected=main.GetField("selectedContentIndex",hidden);PropertyInfo activity=nav.GetValue(0).GetType().GetProperty("Activity",BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic);object before=activity.GetValue(nav.GetValue(0),null);select.Invoke(form,new object[]{4});Need((int)selected.GetValue(form)==4,"seleção de página falhou");Need(Object.Equals(before,activity.GetValue(nav.GetValue(0),null)),"seleção de página mudou active");
-        form.Size=new Size(320,600);Application.DoEvents();Need(form.Width==320&&form.Height==600,"resize 320 falhou");form.Size=new Size(600,600);Application.DoEvents();Need(form.Width==600,"resize 600 falhou");
+        form.Size=new Size(320,600);Application.DoEvents();Need(form.Width==320&&form.Height==600,"resize 320 falhou");
+        // header v15: logo desenhada não pode estourar a área útil em 320
+        Control headerLogo=Field<Control>(main,form,"headerLogo",hidden);Need(headerLogo!=null&&headerLogo.Visible,"logo do header ausente/invisível");Need(headerLogo.Width>=40,"área da logo no header estreita demais em 320");
+        PropertyInfo drawnWidth=headerLogo.GetType().GetProperty("DrawnWidth",BindingFlags.Instance|BindingFlags.Public);Need(drawnWidth!=null,"HeaderLogoPanel não expõe DrawnWidth");int drawn=(int)drawnWidth.GetValue(headerLogo,null);Need(drawn>0&&drawn<=headerLogo.Width,"logo desenhada ("+drawn+"px) não cabe na área útil do header em 320 ("+headerLogo.Width+"px)");
+        form.Size=new Size(600,600);Application.DoEvents();Need(form.Width==600,"resize 600 falhou");
 
         // STOP ALL continua livre e obrigatório na versão gratuita
         main.GetField("masterEnabled",hidden).SetValue(form,true);main.GetField("running",hidden).SetValue(form,true);main.GetField("fishingEnabled",hidden).SetValue(form,true);main.GetField("trainerRunning",hidden).SetValue(form,true);main.GetField("slimeEnabled",hidden).SetValue(form,true);main.GetField("monkEnabled",hidden).SetValue(form,true);Field<CheckBox>(main,form,"pushLootEnabled",hidden).Checked=true;general[0].Checked=true;master.Checked=true;Field<CheckBox>(main,form,"fishingEnable",hidden).Checked=true;
@@ -88,6 +166,8 @@ class MainFormSecuritySmoke {
         provider.GetType().GetProperty("Edition").SetValue(provider,Edition.Premium,null);
         main.GetMethod("ApplyEditionUi",hidden).Invoke(form,null);main.GetMethod("RefreshAutomationStateUi",hidden).Invoke(form,null);Application.DoEvents();
         Need(gate.GetType().GetProperty("Edition").GetValue(gate,null).ToString()=="Premium","fake deveria estar Premium");
+        selectPage.Invoke(form,new object[]{1});Application.DoEvents();
+        Need(activateButtons[1]!=null&&!activateButtons[1].Visible,"botão Ativar chave deve sumir na versão Premium");
         Need(master.Enabled,"Heal master deve reabilitar na versão Premium");
         Need(((CheckBox)main.GetField("slimeEnable",hidden).GetValue(form)).Enabled&&((CheckBox)main.GetField("monkEnable",hidden).GetValue(form)).Enabled,"Slime/Monk devem reabilitar na versão Premium");
         Need(((CheckBox)main.GetField("fishingEnable",hidden).GetValue(form)).Enabled&&fishingStart.Enabled,"Fishing deve reabilitar na versão Premium (perfil ativo)");

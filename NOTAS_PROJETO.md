@@ -2,6 +2,7 @@
 
 > Arquivo de continuidade: em uma nova conversa, leia este arquivo antes de alterar o projeto.
 > Versao final atualizada em 2026-08-12.
+> Estado atual: v15 (QA) / app v1.0 com modelo comercial FREE/Premium; schema de configuracao permanece v12.
 
 ## Projeto
 
@@ -18,6 +19,27 @@ Willbot e um bot WinForms para o cliente DeusOld, com leitura de Vida/Mana e aut
 - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File smoke.ps1`
 
 O aceite exige build sem warnings e todos os smokes verdes.
+
+## Modelo comercial (v13 / v1.0)
+
+- Produto: **Willbot**, versao **v1.0**, com modelo FREE/Premium aprovado.
+- **FREE**: General, Debug, Hotkeys e F12/STOP ALL. Pause permanece na superficie FREE.
+- **Premium** (assinatura mensal): Heal, Auto Fishing, Trainer (Slime/Monk/Municao) e Tools/Push Loot.
+- Certificado digital adiado por custo; adicionar apos o primeiro cliente.
+- Site: sim; plano salvo em `.maestro/2026-08-12-willbot-commercial/site-plan.md` (dominio, secoes, preco sugerido, opcoes tecnicas e textos PT-BR).
+
+### Implementacao do PlanProvider
+
+- `src/PlanProvider.cs`: `enum Edition { Free, Premium }`, `LicenseModule`, `IPlanProvider`, `FreePlanProvider`, `PremiumPlanProvider`, `FakePlanProvider` e `EditionGate`.
+- Bloqueio na UI e no runtime: botoes `Blocked`, aviso de pagina, cadeado ambar e guards de inicio (Heal, Auto Fishing, Trainer, Push Loot).
+- Sem flag de producao: o app resolve o plano via `IPlanProvider`; o default e Free. `FakePlanProvider` existe somente para testes.
+- Proximo passo: KeyAuth/assinatura como provider real de `IPlanProvider`.
+
+### Setup git
+
+- Git instalado via winget: `Git.Git 2.55.0.3`.
+- Repositorio iniciado em `main` com 3 commits (base v1.0, `.gitignore`, remocao de `Native.dll` orfao).
+- `.gitignore` cobre `build/`, `runtime/`, `assets/qa-*` e binarios `*.exe`/`*.dll`.
 
 ## Estado final entregue
 
@@ -39,6 +61,33 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - Silhuetas, contraste, paleta e fundos individuais foram refinados para leitura no seletor.
 - Selecao neutra e atividade verde sao estados independentes e reconheciveis tambem sem depender so de cor.
 - Gate semantico: `NavArtVersion=2`.
+
+### Icones de navegacao (v14, embutidos)
+
+- Sete PNGs novos em `assets\newlogos\` (general, heal, auto fishing, trainer, tools, debug, hotkeys) sao processados por `assets\build-icons.ps1` para `assets\embedded\*.png` (grade 92x92, fundo transparente, alta qualidade).
+- Analise de formato: 5/7 com canal alpha; hotkeys/tools tambem tinham fundo branco opaco apesar do alpha; auto fishing/trainer idem (24bpp sem alpha e com fundo branco). O script aplica matte `alpha=255-max(RGB)` nos 4 opacos (auto fishing, hotkeys, tools, trainer) e preserva o alpha dos demais.
+- `build.ps1` embute esses PNGs como recursos manifest (`/resource:`), nomes `Willbot.Icons.General|Heal|AutoFishing|Trainer|Tools|Debug|Hotkeys`, e falha o build se algum PNG de `assets\embedded` faltar.
+- `ClassicNavButton` (`ArtVersion=4`) desenha o recurso embutido proporcionalmente no tamanho logico do botao, mantendo relevo, contorno verde Running/Armed e os 4 cadeados ambar Premium; fallback procedural se o recurso faltar.
+- `NavIconCache` (singleton) carrega os bitmaps uma unica vez e libera em `MainForm.Dispose`.
+- `MainFormSecuritySmoke` valida os 7 recursos presentes/decodificaveis, 92x92, `Format32bppArgb` e a transparencia de borda (AutoFishing/Trainer opacos ==0).
+- Screenshots de QA v14 em `assets\qa-v14\` (330/320/600) com `metrics.txt`; observacao visual humana em DPI 125/150% pendente (nao bloqueante).
+- Fechamento documentado em `.maestro\2026-08-12-willbot-icons\implementation-diamond\` (SHIP).
+
+### Logo do header e icone do aplicativo (v15, embutidos)
+
+- Usuario enviou `logo willbot.png` (**1536x1024**, fundo preto opaco, conteudo dourado) e `logo barra de ferramenta.png` (**1254x1254**, ja com alpha) em `assets\newlogos\`.
+- `assets\build-appicon.ps1` gera a marca embutida:
+  - `logo-willbot.png` (96x64, `Format32bppArgb`): **matte preto por brilho** (`alpha=max(RGB)`, `max<16 -> alpha=0`), crop do conteudo, escala proporcional em grade transparente 96x64; cantos/bordas sem fundo preto opaco.
+  - `app.ico`: **multi-resolucao 16..256 (7 tamanhos)** em entradas PNG (256 como `WidthByte=0`), com validacao por `new Icon(path)`, `new Icon(stream)` e header ICO (`reserved==0`, `type==1`, `count`).
+  - Idempotente; saida commitavel em `assets\embedded\`.
+- `build.ps1` embute como `Willbot.Icons.Logo` e `Willbot.Icons.AppIcon` (**9 recursos `Willbot.Icons.*`** ao todo) e passa **`/win32icon:app.ico`** ao `csc` (icone do executavel).
+- `LogoCache` (singleton) carrega a logo uma unica vez e libera em `MainForm.Dispose`.
+- `HeaderLogoPanel` (novo, colunas 0+1 do headerGrid) desenha a logo **proporcionalmente** (escala `min`, `TargetHeight=34`, centralizado, sem distorcao; **51x34 em 320**) e mantem **fallback textual** (`"W"` + `"Willbot"`) se o recurso faltar; expoe `DrawnWidth`/`DrawnHeight`.
+- `Form.Icon` via `new Icon(stream)` do recurso `Willbot.Icons.AppIcon`, guardado em campo `appIcon` com **dispose** em `MainForm.Dispose`.
+- `MainFormSecuritySmoke` valida (v15): recursos Logo/AppIcon presentes; logo `Format32bppArgb` grade >=96x64 sem preto opaco nas bordas e com conteudo central; app.ico decodificavel como `Icon`, multi-resolucao (`count>=4`) e header ICO valido; `Form.Icon` carregado; header em 320 com `DrawnWidth>0` e `drawn<=Width` (nao estoura).
+- Artefato pre-existente `DrawToBitmap` (helper `Capture` em `Program.cs`, usado nas screenshots da pagina Debug) **nao e regressao** desta entrega.
+- Screenshots de QA v15 em `assets\qa-v15\` (330/320/600) com `metrics.txt`.
+- Fechamento documentado em `.maestro\2026-08-12-willbot-logo-icon\implementation-diamond\` (SHIP).
 
 ### Heal
 
@@ -153,13 +202,17 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - Metricas: `DefaultSize=330x720`, `MinSize=320x560`, `MaxWidth=None`, `ContentWidth=304`, `InteractiveClipped=0`, `PagesWithoutClipping=7`, `EndReachablePages=7`, `HorizontalScroll=False` e `Footer=False`.
 - Sete icones superiores de `40 px`, sete modulos, cards verticais, scroll vertical, ausencia de scroll horizontal e resize livre validados.
 - Smokes completos de persistencia v12, runtime, hotkeys, attach two-phase, `STOP ALL`, Push Loot e UI concluidos em verde.
-- Documentacao do fechamento: `.maestro/2026-08-12-tactile-controls-runtime/implementation-diamond/`.
+- Gate comercial FREE/Premium: `EditionGateSmoke` e `MainFormSecuritySmoke` (edicao FREE/Premium e bloqueio de starts) verdes; build e repositorio limpos.
+- Marca v15: logo do header (`Willbot.Icons.Logo` via `HeaderLogoPanel`, 51x34 em 320, fallback textual) e icone da janela/taskbar/executavel (`Willbot.Icons.AppIcon` + `/win32icon:app.ico` via `Form.Icon` com dispose) validados no `MainFormSecuritySmoke`; smokes verdes e QA em `assets\qa-v15\`.
+- Documentacao do fechamento: `.maestro/2026-08-12-tactile-controls-runtime/implementation-diamond/`, `.maestro/2026-08-12-willbot-commercial/implementation-diamond/`, `.maestro/2026-08-12-willbot-icons/implementation-diamond/` (v14 icones embutidos) e `.maestro/2026-08-12-willbot-logo-icon/implementation-diamond/` (v15 logo + icone).
 
 ## Pendencias manuais nao bloqueantes
 
 - Revisar visualmente em DPI fisico de 125% e 150%.
 - Executar teste integrado no cliente DeusOld real.
 - Executar teste do Monk contra criatura real, incluindo Stop/Retomar no sangue.
+- Integrar KeyAuth/assinatura como provider real de `IPlanProvider` e definir o fluxo de chave (30 dias), renovacao e vincular ao plano do site.
+- Criar o site (recomendacao: Carrd/similar) usando `site-plan.md`; certificado digital apos o primeiro cliente.
 
 ## Preferencias de trabalho
 

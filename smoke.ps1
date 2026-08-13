@@ -18,6 +18,11 @@ $editionTest = Join-Path $env:TEMP 'UOPilotNew.EditionGateSmoke.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke EditionGate falhou.' }
 & $editionTest
 if ($LASTEXITCODE -ne 0) { throw 'Smoke EditionGate falhou.' }
+$licenseTest = Join-Path $env:TEMP 'UOPilotNew.LicenseSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $licenseTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll /r:System.Runtime.Serialization.dll (Join-Path $root 'src\PlanProvider.cs') (Join-Path $root 'src\LicenseConfig.cs') (Join-Path $root 'src\LicenseHwid.cs') (Join-Path $root 'src\LicenseClient.cs') (Join-Path $root 'src\LicenseCache.cs') (Join-Path $root 'src\LicenseGate.cs') (Join-Path $root 'src\KeyAuthPlanProvider.cs') (Join-Path $root 'tests\LicenseSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke License falhou.' }
+& $licenseTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke License falhou.' }
 $supervisorTest = Join-Path $env:TEMP 'UOPilotNew.AutomationSupervisorSmoke.exe'
 & $csc /nologo /target:exe ("/out:" + $supervisorTest) (Join-Path $root 'src\AutomationSupervisor.cs') (Join-Path $root 'tests\AutomationSupervisorSmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilação supervisor falhou.' }; & $supervisorTest; if ($LASTEXITCODE -ne 0) { throw 'Supervisor falhou.' }

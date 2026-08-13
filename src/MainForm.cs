@@ -5,6 +5,8 @@ using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using System.Threading;
 using System.Collections.Generic;
+using System.IO;
+using System.Reflection;
 
 namespace UOPilotNew {
     public delegate bool HotkeySettingsSave(Settings settings,out string error);
@@ -14,8 +16,94 @@ namespace UOPilotNew {
     }
 
     enum NavActivity { None,Armed,Running,Warning,Fault }
+    static class NavIconCache {
+        // Ícones de navegação embutidos (assets\embedded via /resource:).
+        // Carregados uma única vez (cache estático), com fallback procedural
+        // quando um recurso estiver ausente ou não decodificar.
+        static readonly string[] Names={"General","Heal","AutoFishing","Trainer","Tools","Debug","Hotkeys"};
+        static Bitmap[] cache;
+        public static Bitmap Get(int index){
+            if(index<0||index>=Names.Length)return null;
+            if(cache==null){
+                cache=new Bitmap[Names.Length];
+                Assembly asm=typeof(ClassicNavButton).Assembly;
+                for(int i=0;i<Names.Length;i++){
+                    Stream s=null;
+                    try{
+                        s=asm.GetManifestResourceStream("Willbot.Icons."+Names[i]);
+                        if(s!=null)using(s)cache[i]=new Bitmap(s);
+                    }catch(Exception){if(s!=null)try{s.Dispose();}catch{}cache[i]=null;}
+                }
+            }
+            return cache[index];
+        }
+        public static void DisposeAll(){
+            if(cache==null)return;
+            for(int i=0;i<cache.Length;i++){
+                if(cache[i]!=null){try{cache[i].Dispose();}catch{}cache[i]=null;}
+            }
+            cache=null;
+        }
+    }
+    static class LogoCache {
+        // Logo do Willbot embutido (assets\embedded\logo-willbot.png via /resource:
+        // Willbot.Icons.Logo). Carregado uma única vez, com fallback procedural
+        // no HeaderLogoPanel quando o recurso estiver ausente ou não decodificar.
+        static Bitmap logo;
+        public static Bitmap Get(){
+            if(logo!=null)return logo;
+            Assembly asm=typeof(ClassicNavButton).Assembly;
+            Stream s=null;
+            try{
+                s=asm.GetManifestResourceStream("Willbot.Icons.Logo");
+                if(s!=null)using(s)logo=new Bitmap(s);
+            }catch(Exception){if(s!=null)try{s.Dispose();}catch{}logo=null;}
+            return logo;
+        }
+        public static void DisposeAll(){
+            if(logo!=null){try{logo.Dispose();}catch{}logo=null;}
+        }
+    }
+    class HeaderLogoPanel : Panel {
+        // Painel do header que desenha a logo embutida proporcionalmente, sem
+        // distorção, dentro da área disponível (colunas 0+1 do headerGrid).
+        // Se o recurso faltar, mantém o desenho textual legado ("W" + "Willbot").
+        public const int TargetHeight=34;
+        public int DrawnWidth{get;private set;}
+        public int DrawnHeight{get;private set;}
+        public HeaderLogoPanel(){DoubleBuffered=true;BackColor=Color.FromArgb(53,51,44);}
+        protected override void OnPaint(PaintEventArgs e){
+            base.OnPaint(e);
+            Rectangle r=ClientRectangle;
+            DrawnWidth=0;DrawnHeight=0;
+            if(r.Width<8||r.Height<8)return;
+            Bitmap logo=LogoCache.Get();
+            if(logo==null){DrawFallback(e.Graphics,r);return;}
+            int availW=r.Width-6,availH=Math.Min(r.Height-6,TargetHeight);
+            if(availW<4||availH<4){DrawFallback(e.Graphics,r);return;}
+            GraphicsState state=e.Graphics.Save();
+            e.Graphics.SmoothingMode=SmoothingMode.HighQuality;
+            e.Graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
+            e.Graphics.PixelOffsetMode=PixelOffsetMode.HighQuality;
+            e.Graphics.CompositingQuality=CompositingQuality.HighQuality;
+            float scale=Math.Min((float)availW/logo.Width,(float)availH/logo.Height);
+            int w=(int)Math.Round(logo.Width*scale),h=(int)Math.Round(logo.Height*scale);
+            DrawnWidth=w;DrawnHeight=h;
+            int x=(r.Width-w)/2,y=(r.Height-h)/2;
+            e.Graphics.DrawImage(logo,x,y,w,h);
+            e.Graphics.Restore(state);
+        }
+        void DrawFallback(Graphics g,Rectangle r){
+            using(Font markFont=new Font(FontFamily.GenericSerif,23,FontStyle.Bold))
+            using(SolidBrush markBrush=new SolidBrush(Color.FromArgb(214,169,54)))
+                g.DrawString("W",markFont,markBrush,new PointF(6,(r.Height-30)/2f));
+            using(Font brandFont=new Font(FontFamily.GenericSerif,17,FontStyle.Bold))
+            using(SolidBrush brandBrush=new SolidBrush(Color.FromArgb(242,235,216)))
+                g.DrawString("Willbot",brandFont,brandBrush,new PointF(40,(r.Height-24)/2f));
+        }
+    }
     class ClassicNavButton : Button {
-        public const int ArtVersion=3;
+        public const int ArtVersion=4;
         bool selected,hovered,pressed,blocked;
         NavActivity activity;
         int glyphIndex;
@@ -43,7 +131,7 @@ namespace UOPilotNew {
             }
             DrawPlate(e.Graphics);
             if(selected){using(SolidBrush stripe=new SolidBrush(Color.FromArgb(184,179,165)))e.Graphics.FillRectangle(stripe,5,r.Height-4,r.Width-10,2);}
-            DrawGlyphV2(e.Graphics);
+            DrawGlyphOrIcon(e.Graphics);
             if(activity!=NavActivity.None){Color signal=activity==NavActivity.Running?Color.FromArgb(83,191,91):activity==NavActivity.Armed?Color.FromArgb(116,157,91):activity==NavActivity.Warning?Color.FromArgb(224,168,57):Color.FromArgb(221,76,62);using(Pen p=new Pen(signal,activity==NavActivity.Running?2:1))e.Graphics.DrawRectangle(p,1,1,r.Width-3,r.Height-3);using(SolidBrush b=new SolidBrush(signal))e.Graphics.FillRectangle(b,r.Width-8,4,4,4);}
             if(blocked)DrawLock(e.Graphics);
             if(Focused)ControlPaint.DrawFocusRectangle(e.Graphics,Rectangle.Inflate(r,-8,-8),selected?gold:ForeColor,back);
@@ -89,6 +177,27 @@ namespace UOPilotNew {
                 case 5:Line(g,ink,13,8,8,3,2);Line(g,ink,19,8,24,3,2);Px(g,redHi,7,2,2,2);Px(g,redHi,24,2,2,2);Line(g,ink,11,13,4,9,2);Line(g,ink,10,17,3,17,2);Line(g,ink,11,21,5,27,2);Line(g,ink,21,13,28,9,2);Line(g,ink,22,17,29,17,2);Line(g,ink,21,21,27,27,2);Px(g,ink,11,7,10,5);Px(g,ink,8,11,16,15);Px(g,ink,11,26,10,4);Px(g,Color.FromArgb(229,74,35),12,8,8,4);Px(g,red,10,12,12,6);Px(g,Color.FromArgb(185,49,30),10,19,12,6);Px(g,redDark,12,25,8,3);Px(g,Color.FromArgb(255,139,54),12,12,3,4);Px(g,redHi,13,9,4,2);Px(g,ink,15,8,2,20);Px(g,goldHi,17,13,3,2);break;
                 default:Px(g,ink,4,7,20,17);Px(g,Color.FromArgb(55,72,94),6,9,16,13);Px(g,Color.FromArgb(85,112,143),7,9,14,3);Px(g,blueHi,8,10,5,1);Px(g,ink,11,14,17,15);Px(g,Color.FromArgb(38,66,102),13,16,13,11);Px(g,Color.FromArgb(66,111,165),14,16,11,3);Px(g,silver,22,24,3,2);Poly(g,ink,new Point[]{new Point(18,10),new Point(26,10),new Point(22,16),new Point(27,16),new Point(16,28),new Point(19,19),new Point(14,19)});Poly(g,gold,new Point[]{new Point(20,11),new Point(24,11),new Point(20,17),new Point(24,17),new Point(18,24),new Point(20,18),new Point(16,18)});Px(g,goldHi,20,12,2,5);Px(g,blueHi,14,7,2,2);break;
             }g.Restore(state);
+        }
+        void DrawGlyphOrIcon(Graphics g){
+            // Ícone embutido (PNG 92x92) desenhado proporcionalmente no tamanho
+            // lógico atual do botão. Se o recurso faltar, mantém o desenho
+            // procedural (DrawGlyphV2) para não quebrar a UI.
+            Bitmap icon=NavIconCache.Get(glyphIndex);
+            if(icon==null){DrawGlyphV2(g);return;}
+            Rectangle r=ClientRectangle;
+            int pad=3;
+            int availW=r.Width-2*pad,availH=r.Height-2*pad;
+            if(availW<8||availH<8){DrawGlyphV2(g);return;}
+            float scale=Math.Min((float)availW/icon.Width,(float)availH/icon.Height);
+            int w=(int)Math.Round(icon.Width*scale),h=(int)Math.Round(icon.Height*scale);
+            int x=(r.Width-w)/2+(pressed?1:0),y=(r.Height-h)/2+(pressed?1:0);
+            GraphicsState state=g.Save();
+            g.SmoothingMode=SmoothingMode.HighQuality;
+            g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+            g.CompositingQuality=CompositingQuality.HighQuality;
+            g.DrawImage(icon,x,y,w,h);
+            g.Restore(state);
         }
         static void DrawLock(Graphics g){
             // Discrete amber padlock badge in the top-left corner. Purely visual;
@@ -151,26 +260,43 @@ namespace UOPilotNew {
         Panel contentHost;
         int selectedContentIndex;
         string[] navigationNames={"General","Heal","Auto Fishing","Trainer","Tools","Debug","Hotkeys"};
+        HeaderLogoPanel headerLogo;Icon appIcon;
         Panel operationalStrip,workspace;
         ToolTip shellTooltip;
         System.Threading.Timer barRefreshTimer;int refreshState,refreshLoggedState;long lastRefreshStateLogTicks;
+        // Timer leve de reavaliação da licença (sem rede: lê runtime\license.json
+        // do disco). Garante que expirar/revogar a assinatura durante a sessão
+        // bloqueie os módulos Premium mesmo com o app aberto. Descartado no Dispose.
+        const int LicenseReevaluationPeriodMs=60000;System.Threading.Timer licenseTimer;
         readonly SpellInputController spellInputController=new SpellInputController();
         readonly GlobalKeyboardHook keyboardHook=new GlobalKeyboardHook();readonly GlobalHotkeyManager globalHotkeyManager;readonly HotkeyCaptureCoordinator hotkeyCaptureCoordinator=new HotkeyCaptureCoordinator();readonly AutomationSupervisor automationSupervisor;HotkeySettingsSave hotkeySettingsSave=Store.Save;TextBox[] hotkeyCapture=new TextBox[3];CheckBox[] hotkeyEnabled=new CheckBox[3];Label[] hotkeyState=new Label[3];string[] hotkeyEditorError={"","",""};TextBox toolsHotkeyCapture;Label toolsHotkeyState;
-        readonly EditionGate editionGate;Label[] editionNotices;
+        readonly EditionGate editionGate;readonly KeyAuthPlanProvider licenseProvider;Label[] editionNotices;Button[] activateButtons;
         public MainForm():this((IPlanProvider)null){}
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,HotkeySettingsSave settingsSave):this(hotkeyPlatform,(IPlanProvider)null){hotkeySettingsSave=settingsSave??Store.Save;}
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform):this(hotkeyPlatform,(IPlanProvider)null){}
         internal MainForm(IPlanProvider planProvider):this(null,planProvider){}
-        internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,IPlanProvider planProvider){editionGate=new EditionGate(planProvider);globalHotkeyManager=hotkeyPlatform==null?new GlobalHotkeyManager():new GlobalHotkeyManager(hotkeyPlatform);automationSupervisor=new AutomationSupervisor(this);string loadNotice;cfg=Store.Load(out loadNotice);bool made;currentProfile=cfg.GetOrCreateProfile("Default",out made);if(cfg.CalibWidth>0&&cfg.CalibHeight>0)calibratedSize=new Size(cfg.CalibWidth,cfg.CalibHeight);string registerError;LoadConfiguredHotkeysWithoutRegister(out registerError);hotkeysLoaded=true;globalHotkeyManager.Validator=ValidateGlobalHotkey;Text="Willbot";TopMost=cfg.AlwaysOnTop;Size=DefaultWindowSize;MinimumSize=new Size(320,560);FormBorderStyle=FormBorderStyle.Sizable;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;BackColor=Color.FromArgb(36,35,31);ForeColor=Color.FromArgb(242,235,216);monkController.StatusChanged+=MonkStatusChanged;Build();globalHotkeyManager.Triggered+=GlobalHotkeyTriggered;if(registerError.Length>0)Log("Hotkeys: "+registerError);hookInstalled=keyboardHook.Install(delegate(int vk,bool up,bool injected){globalHotkeyManager.ObserveKey(vk,up,PhysicalModifiers(),injected);});if(!hookInstalled)Log("Hotkeys: hook global indisponível; captura usa fallback local.");if(loadNotice.Length>0)Log(loadNotice);Log("Aplicação aberta. Controles de ativação desligados; Trainer parado.");RefreshUi();}
+        internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,IPlanProvider planProvider){licenseProvider=planProvider==null?new KeyAuthPlanProvider():null;editionGate=new EditionGate(planProvider??(IPlanProvider)licenseProvider);globalHotkeyManager=hotkeyPlatform==null?new GlobalHotkeyManager():new GlobalHotkeyManager(hotkeyPlatform);automationSupervisor=new AutomationSupervisor(this);string loadNotice;cfg=Store.Load(out loadNotice);bool made;currentProfile=cfg.GetOrCreateProfile("Default",out made);if(cfg.CalibWidth>0&&cfg.CalibHeight>0)calibratedSize=new Size(cfg.CalibWidth,cfg.CalibHeight);string registerError;LoadConfiguredHotkeysWithoutRegister(out registerError);hotkeysLoaded=true;globalHotkeyManager.Validator=ValidateGlobalHotkey;Text="Willbot";TopMost=cfg.AlwaysOnTop;Size=DefaultWindowSize;MinimumSize=new Size(320,560);FormBorderStyle=FormBorderStyle.Sizable;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;BackColor=Color.FromArgb(36,35,31);ForeColor=Color.FromArgb(242,235,216);monkController.StatusChanged+=MonkStatusChanged;Build();ApplyAppIcon();globalHotkeyManager.Triggered+=GlobalHotkeyTriggered;if(registerError.Length>0)Log("Hotkeys: "+registerError);hookInstalled=keyboardHook.Install(delegate(int vk,bool up,bool injected){globalHotkeyManager.ObserveKey(vk,up,PhysicalModifiers(),injected);});if(!hookInstalled)Log("Hotkeys: hook global indisponível; captura usa fallback local.");if(loadNotice.Length>0)Log(loadNotice);Log("Aplicação aberta. Controles de ativação desligados; Trainer parado.");LogLicenseStatus();RefreshUi();StartLicenseReevaluationTimer();}
+
+        void ApplyAppIcon(){
+            // Ícone da janela + taskbar carregado do recurso embutido
+            // Willbot.Icons.AppIcon. O Icon fica guardado em campo (appIcon)
+            // para manter o handle vivo até o Dispose; falha mantém o default.
+            try{
+                Assembly asm=typeof(MainForm).Assembly;
+                Stream s=asm.GetManifestResourceStream("Willbot.Icons.AppIcon");
+                if(s!=null){using(s)appIcon=new Icon(s);}
+            }catch(Exception){appIcon=null;}
+            if(appIcon!=null)this.Icon=appIcon;
+        }
 
         void Build(){
             hotkeyCaptureCoordinator.StateChanged+=HotkeyCaptureStateChanged;hotkeyCaptureCoordinator.CommitRequested+=HotkeyCaptureCommitRequested;keyboardHook.BeforeDetailedKeyEvent=HotkeyCapturePhysicalKey;globalHotkeyManager.TriggerFilter=AllowRuntimeHotkey;
             pushLootController.StatusChanged+=PushLootStatusChanged;
             shellTooltip=new ToolTip();
             TableLayoutPanel shell=Grid(1,4);shell.Dock=DockStyle.Fill;shell.BackColor=Color.FromArgb(36,35,31);shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,42));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,92));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,46));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            ClassicBevelPanel header=new ClassicBevelPanel();header.Dock=DockStyle.Fill;header.Margin=Padding.Empty;TableLayoutPanel headerGrid=Grid(4,1);headerGrid.Dock=DockStyle.Fill;headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,92));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,38));
-            Label mark=new Label();mark.Text="W";mark.Dock=DockStyle.Fill;mark.TextAlign=ContentAlignment.MiddleCenter;mark.ForeColor=Color.FromArgb(214,169,54);mark.Font=new Font(FontFamily.GenericSerif,23,FontStyle.Bold);headerGrid.Controls.Add(mark,0,0);Label brand=new Label();brand.Text="Willbot";brand.Dock=DockStyle.Fill;brand.TextAlign=ContentAlignment.MiddleLeft;brand.ForeColor=Color.FromArgb(242,235,216);brand.Font=new Font(FontFamily.GenericSerif,17,FontStyle.Bold);headerGrid.Controls.Add(brand,1,0);
-             Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileInfo=new Label();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Sempre no topo");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Sempre no topo: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
+            ClassicBevelPanel header=new ClassicBevelPanel();header.Dock=DockStyle.Fill;header.Margin=Padding.Empty;TableLayoutPanel headerGrid=Grid(4,1);headerGrid.Dock=DockStyle.Fill;headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,42));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,92));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,38));
+            headerLogo=new HeaderLogoPanel();headerLogo.Dock=DockStyle.Fill;headerLogo.Margin=Padding.Empty;headerLogo.AccessibleName="Willbot logo";headerGrid.Controls.Add(headerLogo,0,0);headerGrid.SetColumnSpan(headerLogo,2);
+             Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileInfo=new Label();profileInfo.Dock=DockStyle.Fill;profileInfo.TextAlign=ContentAlignment.MiddleRight;profileInfo.Padding=new Padding(0,0,18,0);profileInfo.ForeColor=Color.FromArgb(201,192,170);profileInfo.AutoEllipsis=true;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profilePanel.Controls.Add(profileInfo);profilePanel.Controls.Add(pinIndicator);headerGrid.Controls.Add(profilePanel,2,0);Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){Log(((MenuItem)sender).Text+" — em projeto");};menuItems.MenuItems.Add(item);}menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
 
             operationalStrip=new ClassicBevelPanel();operationalStrip.Dock=DockStyle.Fill;operationalStrip.Margin=Padding.Empty;TableLayoutPanel stripGrid=Grid(2,3);stripGrid.Dock=DockStyle.Fill;stripGrid.Padding=new Padding(7,4,7,4);stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,24));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,22));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
             hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);stripGrid.Controls.Add(hpState,0,0);mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleRight;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);stripGrid.Controls.Add(mpState,1,0);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,1);stripGrid.SetColumnSpan(attachLabel,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,2);stripGrid.SetColumnSpan(attachCombo,2);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);
@@ -267,8 +393,24 @@ namespace UOPilotNew {
         }
         void AddEditionNotice(int index){
             if(editionNotices==null)editionNotices=new Label[7];
+            if(activateButtons==null)activateButtons=new Button[7];
             Panel page=contentPanels[index];
             Label note=editionNotices[index];
+            Button activate=activateButtons[index];
+            // O botão é adicionado ANTES do aviso para o docking empilhar o aviso
+            // no topo e o botão logo abaixo (último adicionado fica na borda).
+            if(activate==null&&page!=null){
+                activate=new ClassicButton();
+                activate.Text="Ativar chave";
+                activate.Dock=DockStyle.Top;
+                activate.Height=28;
+                activate.Margin=new Padding(8,2,8,2);
+                activate.Click+=delegate{ActivateLicenseFromUi();};
+                activate.AccessibleName="Ativar chave";
+                if(shellTooltip!=null)shellTooltip.SetToolTip(activate,"Ativar/renovar a assinatura Willbot Premium");
+                page.Controls.Add(activate);
+                activateButtons[index]=activate;
+            }
             if(note==null&&page!=null){
                 note=new Label();
                 note.Dock=DockStyle.Top;
@@ -284,7 +426,92 @@ namespace UOPilotNew {
                 page.Controls.Add(note);
                 editionNotices[index]=note;
             }
-            if(note!=null)note.Visible=!editionGate.IsAllowed(ModuleForPage(index));
+            bool allowed=editionGate.IsAllowed(ModuleForPage(index));
+            if(note!=null)note.Visible=!allowed;
+            if(activate!=null)activate.Visible=!allowed;
+        }
+        void ActivateLicenseFromUi(){
+            // Quando um provider fake é injetado (testes), não há gate real; o
+            // botão ainda aparece nas páginas bloqueadas, mas a ação é no-op.
+            if(licenseProvider==null)return;
+            using(ActivationForm form=new ActivationForm(licenseProvider.Gate)){
+                DialogResult result=form.ShowDialog(this);
+                if(result==DialogResult.OK){
+                    licenseProvider.Refresh();
+                    ApplyEditionUi();
+                    RefreshAutomationStateUi();
+                    RefreshUi();
+                    LogLicenseStatus();
+                    Log("Premium ativado. Módulos bloqueados liberados.");
+                }
+            }
+        }
+        void LogLicenseStatus(){
+            if(licenseProvider==null)return;
+            LicenseGate gate=licenseProvider.Gate;
+            string when=gate.ExpiryUtc.HasValue?" — expira em "+gate.ExpiryUtc.Value.ToLocalTime().ToString("dd/MM/yyyy HH:mm"):"";
+            switch(gate.State){
+                case LicenseState.Active:Log("Licença: Premium ativa"+when);break;
+                case LicenseState.OfflineGrace:Log("Licença: Premium em carência offline"+when);break;
+                case LicenseState.Expired:Log("Licença: expirada"+when);break;
+                case LicenseState.NotConfigured:Log("Licença: Free — ativação não configurada");break;
+                case LicenseState.NetworkFault:Log("Licença: Free — falha de rede na última verificação");break;
+                default:Log("Licença: Free — chave não ativada");break;
+            }
+        }
+        // Timer leve de reavaliação: a cada 1 min lê o cache do disco (sem rede)
+        // e, se a Edition mudou, aplica o bloqueio/desbloqueio dos módulos
+        // Premium. Com o app aberto, expirar/revogar a assinatura derruba o
+        // Premium imediatamente (os workers de Heal/Fishing/Trainer/PushLoot são
+        // parados conforme o fluxo de STOP).
+        void StartLicenseReevaluationTimer(){
+            if(licenseProvider==null||licenseTimer!=null)return;
+            licenseTimer=new System.Threading.Timer(LicenseReevaluationTick,null,LicenseReevaluationPeriodMs,LicenseReevaluationPeriodMs);
+        }
+        void StopLicenseReevaluationTimer(){
+            System.Threading.Timer old=licenseTimer;licenseTimer=null;
+            if(old!=null){try{old.Dispose();}catch{}}
+        }
+        void LicenseReevaluationTick(object state){
+            if(licenseProvider==null||finalDisposeStarted)return;
+            // Timer roda em ThreadPool; marshaling para a UI para tocar controles.
+            Ui(delegate{ReevaluateLicense();});
+        }
+        internal void ReevaluateLicense(){
+            if(licenseProvider==null||finalDisposeStarted)return;
+            bool wasPremium=licenseProvider.Edition==Edition.Premium;
+            licenseProvider.Refresh();
+            bool isPremium=licenseProvider.Edition==Edition.Premium;
+            if(isPremium==wasPremium)return;
+            if(!isPremium){
+                StopPremiumModules("Licença expirada");
+                ApplyEditionUi();
+                RefreshAutomationStateUi();
+                Log("Licença expirada — módulos Premium bloqueados");
+                LogLicenseStatus();
+            }else{
+                ApplyEditionUi();
+                RefreshAutomationStateUi();
+                Log("Licença renovada — módulos Premium liberados");
+                LogLicenseStatus();
+            }
+        }
+        // Para os módulos Premium conforme o fluxo de STOP (General permanece
+        // livre). Reavaliar a licença nunca deve deixar worker de módulo pago rodando.
+        void StopPremiumModules(string why){
+            if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();
+            if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();
+            SetMaster(false);
+            SetFishingEnable(false);
+            SetSlimeEnable(false);
+            SetMonkEnable(false);
+            operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);
+            StopPushLoot(why);
+            StopSpellsOwned(why);
+            StopFishing(true,why);
+            StopSlime(why);
+            StopMonk(why);
+            StopTrainer(why);
         }
         bool GuardHealStartToggle(CheckBox box){
             if(!box.Checked)return true;
@@ -716,7 +943,7 @@ namespace UOPilotNew {
         protected override void OnFormClosing(FormClosingEventArgs e){StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();fishingController.Stop();StopSlime("fechamento");StopMonk("fechamento");StopTrainer("fechamento");StopGeneral("fechamento");base.OnFormClosing(e);}
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(!finalDisposeStarted&&hotkeysLoaded&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(Handle,out error)&&error.Length>0)Log("Hotkeys: "+error);RefreshHotkeyUi();}}
         protected override void OnHandleDestroyed(EventArgs e){if(!finalDisposeStarted&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(IntPtr.Zero,true,out error)&&error.Length>0)Log("Hotkeys cleanup: "+error);RefreshHotkeyUi();}base.OnHandleDestroyed(e);}
-        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){finalDisposeStarted=true;StopBarRefresh();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
         protected override void OnShown(EventArgs e){base.OnShown(e);if(master!=null){master.CheckedChanged+=MasterHealChanged;TableLayoutPanel line=master.Parent as TableLayoutPanel;if(line!=null){healStatus=line.GetControlFromPosition(1,0) as Label;if(healStatus!=null)healStatus.Text="Heal desativado";}}if(!string.IsNullOrEmpty(cfg.TargetTitle))Log("Configuração carregada; alvo persistido requer nova seleção explícita.");}
         void MasterHealChanged(object sender,EventArgs e){if(loadingUi)return;if(!GuardHealStartToggle(master))return;masterEnabled=master.Checked;if(masterEnabled&&running)return;ReconcileHealState();}
         protected override void OnClosed(EventArgs e){hotkeyCaptureCoordinator.Dispose();StopPushLoot("fechamento");base.OnClosed(e);}
