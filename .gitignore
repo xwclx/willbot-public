@@ -8,6 +8,10 @@
 /runtime/
 *.xml
 
+# Credenciais KeyAuth (contém seu OwnerID) e arquivo gerado pelo build
+assets/keyauth.config.txt
+src/LicenseConfig.g.cs
+
 # QA local gerada
 assets/qa-*/
 

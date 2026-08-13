@@ -2,7 +2,7 @@
 
 > Arquivo de continuidade: em uma nova conversa, leia este arquivo antes de alterar o projeto.
 > Versao final atualizada em 2026-08-12.
-> Estado atual: v15 (QA) / app v1.0 com modelo comercial FREE/Premium; schema de configuracao permanece v12.
+> Estado atual: v16 (KeyAuth) / app v1.0 com modelo comercial FREE/Premium; schema de configuracao permanece v12.
 
 ## Projeto
 
@@ -33,13 +33,32 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - `src/PlanProvider.cs`: `enum Edition { Free, Premium }`, `LicenseModule`, `IPlanProvider`, `FreePlanProvider`, `PremiumPlanProvider`, `FakePlanProvider` e `EditionGate`.
 - Bloqueio na UI e no runtime: botoes `Blocked`, aviso de pagina, cadeado ambar e guards de inicio (Heal, Auto Fishing, Trainer, Push Loot).
 - Sem flag de producao: o app resolve o plano via `IPlanProvider`; o default e Free. `FakePlanProvider` existe somente para testes.
-- Proximo passo: KeyAuth/assinatura como provider real de `IPlanProvider`.
+- Provider real: `KeyAuthPlanProvider` (v16), ver seção `Integracao KeyAuth (v16)` abaixo.
 
 ### Setup git
 
 - Git instalado via winget: `Git.Git 2.55.0.3`.
 - Repositorio iniciado em `main` com 3 commits (base v1.0, `.gitignore`, remocao de `Native.dll` orfao).
 - `.gitignore` cobre `build/`, `runtime/`, `assets/qa-*` e binarios `*.exe`/`*.dll`.
+
+## Integracao KeyAuth (v16)
+
+- KeyAuth (keyauth.cc) integrado como provider real de `IPlanProvider`; ativacao por chave sem bloqueio e modelo FREE/Premium.
+- **Nucleo de licenca** em `src\`:
+  - `LicenseConfig.cs`: `OwnerId`/`AppName`/`AppVersion` vazios por default; preenchidos a partir de `assets\keyauth.config.txt` (formato `chave=valor`: `ownerid`, `appname`, `appversion`), arquivo **ignorado pelo git** com `keyauth.config.txt.example` como modelo. Enquanto vazios, o cliente fica em `NotConfigured` e o executavel e 100% Free.
+  - `LicenseHwid.cs`: HWID = `SHA256(MachineGuid)` (HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid), fallback determinístico por `Environment.MachineName`; mesmo valor em ativacao e verificacao.
+  - `LicenseClient.cs`: cliente minimo da API `keyauth.win/api/1.3/` em C#5/.NET4 sem NuGet — `HttpWebRequest` + parse JSON manual, TLS 1.2 condicional, fluxo `init` + `license`, mensagens PT-BR.
+  - `LicenseCache.cs`: `runtime\license.json` (key, hwid, expiryTicks, lastContactTicks) com escrita atomica (`temp` + `File.Replace`); arquivo ausente/corrompido retorna `null`, nunca licenca valida.
+  - `LicenseGate.cs`: estados `NotConfigured/NotActivated/Active/OfflineGrace/Expired/NetworkFault`; `Premium` so com chave valida, HWID compativel e assinatura vigente; `GraceDays=3`.
+- `KeyAuthPlanProvider.cs`: `IPlanProvider` real; `Edition` = Premium apenas em `Active`/`OfflineGrace`; `Refresh()` reavalia do cache (sem rede) e nunca bloqueia.
+- `ActivationForm.cs`: modal de ativacao em ThreadPool + `BeginInvoke` (nao trava UI), cancelavel; rede fora da thread de UI.
+- **UI**: botao `Ativar chave` + aviso "Bloqueado na versao gratuita" nas paginas Premium (Heal, Auto Fishing, Trainer, Tools); navegacao com cadeado ambar; some ao entrar em Premium sem reiniciar.
+- **Renovacao/cache**: timer de reavaliacao periodica de **60s** (`LicenseReevaluationPeriodMs=60000`) rele o cache do disco e, na queda da Edition, `StopPremiumModules` para os workers Premium pelo fluxo de STOP; renovacao externa do cache devolve Premium no proximo Refresh.
+- **Correcoes de seguranca**: UTC fail-closed (`NormalizeUtc` — comparacoes independentes de fuso), reavaliacao periodica 60s (expirar/revogar derruba Premium durante a sessao) e expiry-null fail-closed (success sem expiry nunca concede Premium nem salva cache; sem `AddYears(1)`).
+- **Credenciais**: fora do codigo e do repo (`assets\keyauth.config.txt`, git-ignored, com `.example`); sem o arquivo o app fica `NotConfigured`/Free; nenhum log expoe credenciais, chave ou HWID.
+- **App em Free sem config, Premium com chave**: validado de ponta a ponta; `General`, `Debug`, `Hotkeys` e `STOP ALL` funcionam em qualquer estado de licenca.
+- Testes: `LicenseSmoke` com **14 casos** e `MainFormSecuritySmoke` validando o botao `Ativar chave` e o timer de reavaliacao.
+- Fechamento documentado em `.maestro/2026-08-12-willbot-keyauth/implementation-diamond/` (SHIP).
 
 ## Estado final entregue
 
@@ -203,15 +222,16 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - Sete icones superiores de `40 px`, sete modulos, cards verticais, scroll vertical, ausencia de scroll horizontal e resize livre validados.
 - Smokes completos de persistencia v12, runtime, hotkeys, attach two-phase, `STOP ALL`, Push Loot e UI concluidos em verde.
 - Gate comercial FREE/Premium: `EditionGateSmoke` e `MainFormSecuritySmoke` (edicao FREE/Premium e bloqueio de starts) verdes; build e repositorio limpos.
+- KeyAuth v16: `LicenseSmoke` com 14 casos verde e `MainFormSecuritySmoke` validando o botao `Ativar chave` nas paginas bloqueadas e o timer de reavaliacao de 60s; suite completa 100% verde.
 - Marca v15: logo do header (`Willbot.Icons.Logo` via `HeaderLogoPanel`, 51x34 em 320, fallback textual) e icone da janela/taskbar/executavel (`Willbot.Icons.AppIcon` + `/win32icon:app.ico` via `Form.Icon` com dispose) validados no `MainFormSecuritySmoke`; smokes verdes e QA em `assets\qa-v15\`.
-- Documentacao do fechamento: `.maestro/2026-08-12-tactile-controls-runtime/implementation-diamond/`, `.maestro/2026-08-12-willbot-commercial/implementation-diamond/`, `.maestro/2026-08-12-willbot-icons/implementation-diamond/` (v14 icones embutidos) e `.maestro/2026-08-12-willbot-logo-icon/implementation-diamond/` (v15 logo + icone).
+- Documentacao do fechamento: `.maestro/2026-08-12-tactile-controls-runtime/implementation-diamond/`, `.maestro/2026-08-12-willbot-commercial/implementation-diamond/`, `.maestro/2026-08-12-willbot-icons/implementation-diamond/` (v14 icones embutidos), `.maestro/2026-08-12-willbot-logo-icon/implementation-diamond/` (v15 logo + icone) e `.maestro/2026-08-12-willbot-keyauth/implementation-diamond/` (v16 KeyAuth).
 
 ## Pendencias manuais nao bloqueantes
 
 - Revisar visualmente em DPI fisico de 125% e 150%.
 - Executar teste integrado no cliente DeusOld real.
 - Executar teste do Monk contra criatura real, incluindo Stop/Retomar no sangue.
-- Integrar KeyAuth/assinatura como provider real de `IPlanProvider` e definir o fluxo de chave (30 dias), renovacao e vincular ao plano do site.
+- KeyAuth v16: integrar a leitura de `assets\keyauth.config.txt` no build (ou runtime) a partir do template `keyauth.config.txt.example`; calibrar a janela de `OfflineGrace` (hoje `GraceDays=3`); definir o fluxo de renovacao de chave (30 dias) e vincular ao plano do site; avaliar `check` online periodico (hoje a reavaliacao e local sobre o cache).
 - Criar o site (recomendacao: Carrd/similar) usando `site-plan.md`; certificado digital apos o primeiro cliente.
 
 ## Preferencias de trabalho

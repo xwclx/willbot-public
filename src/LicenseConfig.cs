@@ -11,7 +11,12 @@ namespace UOPilotNew {
     //
     // ENQUANTO ESTIVEREM VAZIOS o cliente fica em NotConfigured e o
     // executável permanece 100% Free (General/Debug/Hotkeys/STOP ALL).
-    public static class LicenseConfig {
+    //
+    // Esta classe é partial: build.ps1 gera src\LicenseConfig.g.cs (ignorado
+    // pelo git) com um construtor estático que sobrescreve OwnerId/AppName/
+    // AppVersion a partir de assets\keyauth.config.txt. Quando o arquivo não
+    // existe, o .g.cs não é gerado e os valores abaixo (vazios) permanecem.
+    public static partial class LicenseConfig {
         public static string OwnerId = "";
         public static string AppName = "";
         public static string AppVersion = "";

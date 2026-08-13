@@ -14,7 +14,40 @@ $refs = @('System.Windows.Forms.dll','System.Drawing.dll','System.Xml.dll','Syst
 $refArgs = $refs | ForEach-Object { '/r:' + $_ }
 $manifest = Join-Path $root 'app.manifest'
 if (!(Test-Path -LiteralPath $manifest)) { throw 'app.manifest não foi encontrado.' }
-    $src = @('Program.cs','Native.cs','Model.cs','PlanProvider.cs','LicenseConfig.cs','LicenseHwid.cs','LicenseClient.cs','LicenseCache.cs','LicenseGate.cs','KeyAuthPlanProvider.cs','ActivationForm.cs','GlobalHotkeyManager.cs','HotkeyCaptureCoordinator.cs','AutomationSupervisor.cs','HealRuleEvaluator.cs','AutomationCoordinator.cs','InputCoordinator.cs','SpellInputController.cs','AutoFishingController.cs','TrainerInputController.cs','PushLootController.cs','SlimeTrainerController.cs','BattleListDetector.cs','BattleListVision.cs','MonkTrainerController.cs','GeneralController.cs','BarNumberReader.cs','BarReader.cs','BarDetector.cs','ClientSelectionOverlay.cs','PointSelectionOverlay.cs','MainForm.cs') | ForEach-Object { Join-Path $root ('src\' + $_) }
+# Gera src\LicenseConfig.g.cs a partir de assets\keyauth.config.txt (ignorado pelo git).
+# Formato: OWNERID=... / APPNAME=... / APPVERSION=... (uma por linha).
+# Se o arquivo não existir, nenhum .g.cs é gerado e o app fica 100% Free.
+$licenseConfigPath = Join-Path $root 'assets\keyauth.config.txt'
+$licenseGenPath = Join-Path $root 'src\LicenseConfig.g.cs'
+$ownerId = ''; $appName = ''; $appVersion = ''
+if (Test-Path -LiteralPath $licenseConfigPath) {
+    foreach ($line in Get-Content -LiteralPath $licenseConfigPath) {
+        $trimmed = $line.Trim()
+        if ($trimmed.Length -eq 0 -or $trimmed.StartsWith('#')) { continue }
+        $eq = $trimmed.IndexOf('=')
+        if ($eq -gt 0) {
+            $k = $trimmed.Substring(0, $eq).Trim().ToUpperInvariant()
+            $v = $trimmed.Substring($eq + 1).Trim().Trim('"')
+            if ($k -eq 'OWNERID' -and $v.Length -gt 0) { $ownerId = $v }
+            elseif ($k -eq 'APPNAME' -and $v.Length -gt 0) { $appName = $v }
+            elseif ($k -eq 'APPVERSION' -and $v.Length -gt 0) { $appVersion = $v }
+        }
+    }
+}
+if ($ownerId.Length -gt 0 -or $appName.Length -gt 0) {
+    $gen = "// GERADO AUTOMATICAMENTE por build.ps1 a partir de assets\keyauth.config.txt. Nao editar.`r`n"
+    $gen += "using System;`r`n`r`nnamespace UOPilotNew {`r`n    public static partial class LicenseConfig {`r`n"
+    $gen += "        static LicenseConfig() {`r`n"
+    $gen += "            OwnerId = " + ('"' + $ownerId.Replace('"','\"') + '"') + ";`r`n"
+    $gen += "            AppName = " + ('"' + $appName.Replace('"','\"') + '"') + ";`r`n"
+    $gen += "            AppVersion = " + ('"' + $appVersion.Replace('"','\"') + '"') + ";`r`n"
+    $gen += "        }`r`n    }`r`n}`r`n"
+    Set-Content -LiteralPath $licenseGenPath -Value $gen -Encoding UTF8
+} elseif (Test-Path -LiteralPath $licenseGenPath) {
+    Remove-Item -LiteralPath $licenseGenPath -Force
+}
+$src = @('Program.cs','Native.cs','Model.cs','PlanProvider.cs','LicenseConfig.cs','LicenseHwid.cs','LicenseClient.cs','LicenseCache.cs','LicenseGate.cs','KeyAuthPlanProvider.cs','ActivationForm.cs','GlobalHotkeyManager.cs','HotkeyCaptureCoordinator.cs','AutomationSupervisor.cs','HealRuleEvaluator.cs','AutomationCoordinator.cs','InputCoordinator.cs','SpellInputController.cs','AutoFishingController.cs','TrainerInputController.cs','PushLootController.cs','SlimeTrainerController.cs','BattleListDetector.cs','BattleListVision.cs','MonkTrainerController.cs','GeneralController.cs','BarNumberReader.cs','BarReader.cs','BarDetector.cs','ClientSelectionOverlay.cs','PointSelectionOverlay.cs','MainForm.cs') | ForEach-Object { Join-Path $root ('src\' + $_) }
+if (Test-Path -LiteralPath $licenseGenPath) { $src += $licenseGenPath }
 # Ícones de navegação e marca embutidos como recursos manifest
 # (gerados por assets\build-icons.ps1 e assets\build-appicon.ps1).
 $embeddedDir = Join-Path $root 'assets\embedded'
