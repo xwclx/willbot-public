@@ -364,6 +364,51 @@ namespace UOPilotNew {
             return false;
         }
 
+        // Recuperação de senha (type=forgot): pede ao servidor o envio das
+        // instruções para o e-mail cadastrado. Não autentica nem altera o estado
+        // da licença (o usuário continua precisando logar para entrar). Se o
+        // e-mail não estiver cadastrado ou o painel não tiver envio configurado,
+        // a mensagem da API já chega traduzida pelo cliente (PT-BR).
+        public bool RequestPasswordReset(string email, out string message) {
+            message = "";
+            if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            if (string.IsNullOrEmpty(email)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Informe o e-mail cadastrado";
+                return false;
+            }
+            string hwid = hwidProvider.GetHwid();
+            LicencaResult result = server.ForgotPassword(email, hwid);
+            if (result.NotConfigured) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            if (result.NetworkFault) {
+                State = LicenseState.NetworkFault;
+                ExpiryUtc = null;
+                message = "Sem conexão com o servidor de licença. Verifique sua internet e tente novamente.";
+                return false;
+            }
+            if (result.Success) {
+                message = string.IsNullOrEmpty(result.Message)
+                    ? "Instruções de recuperação enviadas para o e-mail"
+                    : result.Message;
+                return true;
+            }
+            message = string.IsNullOrEmpty(result.Message)
+                ? "Não foi possível enviar — verifique se o e-mail está cadastrado"
+                : result.Message;
+            return false;
+        }
+
         // Distingue falha da CHAVE (usada/inválida/expirada/vínculo) de falha da
         // CONTA/sessão (e-mail já cadastrado, senha incorreta, conta desativada).
         // Só falha de chave deve fazer o pacote tentar a próxima; falha de conta

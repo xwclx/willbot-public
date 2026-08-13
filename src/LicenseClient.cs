@@ -26,6 +26,9 @@ namespace UOPilotNew {
         LicencaResult Login(string email, string password, string hwid);
         // Opcional: revalida uma sessão de conta salva (type=check).
         LicencaResult RefreshSession(string sessionId, string hwid);
+        // Recuperação de senha (type=forgot). hwid não é usado pelo endpoint,
+        // mas a assinatura fica consistente com as demais chamadas.
+        LicencaResult ForgotPassword(string email, string hwid);
     }
 
     // Cliente mínimo da API KeyAuth (keyauth.win/api/1.3/) em C#5/.NET4, sem
@@ -39,11 +42,9 @@ namespace UOPilotNew {
             try {
                 SetTls12();
                 if (MissingConfig) return NotConfigured("Licença não configurada");
-                DoInit();
-                string licenseBody = "type=license&key=" + UrlEncode(key) +
-                                     "&hwid=" + UrlEncode(hwid) +
-                                     "&sessionid=&name=" + UrlEncode(LicenseConfig.AppName) +
-                                     "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+                string sessionId = DoInit();
+                if (sessionId.Length == 0) return NetworkFailure();
+                string licenseBody = BuildLicenseBody(sessionId, key, hwid);
                 string response = Post(Endpoint, licenseBody);
                 return ParseResponse(response);
             } catch (WebException) {
@@ -61,13 +62,9 @@ namespace UOPilotNew {
             try {
                 SetTls12();
                 if (MissingConfig) return NotConfigured("Licença não configurada");
-                DoInit();
-                string body = "type=register&username=" + UrlEncode(email) +
-                              "&pass=" + UrlEncode(password) +
-                              "&key=" + UrlEncode(licenseKey) +
-                              "&hwid=" + UrlEncode(hwid) +
-                              "&sessionid=&name=" + UrlEncode(LicenseConfig.AppName) +
-                              "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+                string sessionId = DoInit();
+                if (sessionId.Length == 0) return NetworkFailure();
+                string body = BuildRegisterBody(sessionId, email, password, licenseKey, hwid);
                 string response = Post(Endpoint, body);
                 return ParseAuthResponse(response, false);
             } catch (WebException) {
@@ -83,12 +80,9 @@ namespace UOPilotNew {
             try {
                 SetTls12();
                 if (MissingConfig) return NotConfigured("Licença não configurada");
-                DoInit();
-                string body = "type=login&username=" + UrlEncode(email) +
-                              "&pass=" + UrlEncode(password) +
-                              "&hwid=" + UrlEncode(hwid) +
-                              "&sessionid=&name=" + UrlEncode(LicenseConfig.AppName) +
-                              "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+                string sessionId = DoInit();
+                if (sessionId.Length == 0) return NetworkFailure();
+                string body = BuildLoginBody(sessionId, email, password, hwid);
                 string response = Post(Endpoint, body);
                 return ParseAuthResponse(response, true);
             } catch (WebException) {
@@ -105,13 +99,34 @@ namespace UOPilotNew {
             try {
                 SetTls12();
                 if (MissingConfig) return NotConfigured("Licença não configurada");
+                // O init precisa rodar antes de qualquer chamada; o sessionid da
+                // resposta NÃO é usado aqui porque type=check valida a sessão de
+                // conta salva (parâmetro), não a sessão do init.
                 DoInit();
-                string body = "type=check&sessionid=" + UrlEncode(sessionId) +
-                              "&hwid=" + UrlEncode(hwid) +
-                              "&name=" + UrlEncode(LicenseConfig.AppName) +
-                              "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+                string body = BuildCheckBody(sessionId, hwid);
                 string response = Post(Endpoint, body);
                 return ParseAuthResponse(response, true);
+            } catch (WebException) {
+                return NetworkFailure();
+            } catch (Exception) {
+                return NetworkFailure();
+            }
+        }
+
+        // Recuperação de senha (type=forgot): o KeyAuth envia as instruções para
+        // o e-mail da conta. Requer init (sessionid) e o painel configurado com
+        // e-mail/host de envio. O e-mail digitado só entra no corpo da
+        // requisição; nunca em mensagens de erro/exceções. O parâmetro hwid não
+        // é usado pelo endpoint, mas mantém a assinatura consistente.
+        public LicencaResult ForgotPassword(string email, string hwid) {
+            try {
+                SetTls12();
+                if (MissingConfig) return NotConfigured("Licença não configurada");
+                string sessionId = DoInit();
+                if (sessionId.Length == 0) return NetworkFailure();
+                string body = BuildForgotBody(sessionId, email);
+                string response = Post(Endpoint, body);
+                return ParseForgotResponse(response);
             } catch (WebException) {
                 return NetworkFailure();
             } catch (Exception) {
@@ -133,12 +148,72 @@ namespace UOPilotNew {
             }
         }
 
-        // Init obrigatório da KeyAuth antes de qualquer chamada autenticada.
-        static void DoInit() {
+        // Init obrigatório da KeyAuth antes de qualquer chamada autenticada. A
+        // resposta do init contém o sessionid da sessão do servidor que TODAS
+        // as chamadas seguintes precisam enviar no corpo — sem ele o KeyAuth
+        // recusa com "session ID not provided, this is required". Devolve o
+        // sessionid extraído; string vazia quando o campo não vier. Exceções de
+        // rede propagam para o chamador, que converte em NetworkFailure sem
+        // tentar a chamada seguinte.
+        static string DoInit() {
             string initBody = "type=init&ver=" + UrlEncode(LicenseConfig.AppVersion) +
                               "&name=" + UrlEncode(LicenseConfig.AppName) +
                               "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
-            Post(Endpoint, initBody);
+            string response = Post(Endpoint, initBody);
+            return ExtractSessionId(response);
+        }
+
+        // Extrai o sessionid da resposta JSON do init (reutiliza FindString). O
+        // KeyAuth devolve o valor entre aspas ("sessionid":"..."); ausente ou
+        // malformado => string vazia (o chamador trata como falha).
+        static string ExtractSessionId(string body) {
+            return FindString(body, "\"sessionid\":\"");
+        }
+
+        // Monta o corpo urlencoded das chamadas autenticadas. O sessionid vem
+        // SEMPRE do init (ou, no check, da sessão salva) e nunca é enviado
+        // vazio. Separar em métodos estáticos permite testar sem rede que o
+        // corpo realmente contém o sessionid não vazio.
+        static string BuildLicenseBody(string sessionId, string key, string hwid) {
+            return "type=license&key=" + UrlEncode(key) +
+                   "&hwid=" + UrlEncode(hwid) +
+                   "&sessionid=" + UrlEncode(sessionId) +
+                   "&name=" + UrlEncode(LicenseConfig.AppName) +
+                   "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+        }
+
+        static string BuildRegisterBody(string sessionId, string email, string password, string licenseKey, string hwid) {
+            return "type=register&username=" + UrlEncode(email) +
+                   "&pass=" + UrlEncode(password) +
+                   "&key=" + UrlEncode(licenseKey) +
+                   "&hwid=" + UrlEncode(hwid) +
+                   "&sessionid=" + UrlEncode(sessionId) +
+                   "&name=" + UrlEncode(LicenseConfig.AppName) +
+                   "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+        }
+
+        static string BuildLoginBody(string sessionId, string email, string password, string hwid) {
+            return "type=login&username=" + UrlEncode(email) +
+                   "&pass=" + UrlEncode(password) +
+                   "&hwid=" + UrlEncode(hwid) +
+                   "&sessionid=" + UrlEncode(sessionId) +
+                   "&name=" + UrlEncode(LicenseConfig.AppName) +
+                   "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+        }
+
+        static string BuildCheckBody(string sessionId, string hwid) {
+            return "type=check&sessionid=" + UrlEncode(sessionId) +
+                   "&hwid=" + UrlEncode(hwid) +
+                   "&name=" + UrlEncode(LicenseConfig.AppName) +
+                   "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+        }
+
+        static string BuildForgotBody(string sessionId, string email) {
+            return "type=forgot&username=" + UrlEncode(email) +
+                   "&email=" + UrlEncode(email) +
+                   "&sessionid=" + UrlEncode(sessionId) +
+                   "&name=" + UrlEncode(LicenseConfig.AppName) +
+                   "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
         }
 
         static string Post(string url, string formData) {
@@ -189,6 +264,34 @@ namespace UOPilotNew {
             result.SubscriptionName = subName;
             result.SubscriptionLevel = subLevel;
             return result;
+        }
+
+        // Parse da resposta do endpoint forgot. Sucesso vira uma mensagem única
+        // em PT-BR; falha conhecida (e-mail não encontrado) vira "E-mail não
+        // encontrado"; falha desconhecida mantém o texto da API precedido do
+        // aviso amigável. Nunca ecoa o e-mail digitado.
+        static LicencaResult ParseForgotResponse(string body) {
+            if (string.IsNullOrEmpty(body)) return NetworkFailure();
+            LicencaResult result = default(LicencaResult);
+            result.Success = FindBool(body, "\"success\":");
+            string raw = FindString(body, "\"message\":\"");
+            result.Message = TranslateForgotMessage(raw, result.Success);
+            return result;
+        }
+
+        static string TranslateForgotMessage(string raw, bool success) {
+            if (success) return "Instruções de recuperação enviadas para o e-mail";
+            if (string.IsNullOrEmpty(raw)) return "Não foi possível enviar — verifique se o e-mail está cadastrado";
+            string lower = raw.ToLowerInvariant();
+            if (lower.IndexOf("not found", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("doesn't exist", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("does not exist", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("invalid", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("incorrect", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("unrecognized", StringComparison.Ordinal) >= 0) {
+                return "E-mail não encontrado";
+            }
+            return "Não foi possível enviar — verifique se o e-mail está cadastrado (" + raw + ")";
         }
 
         // Lê a primeira assinatura de info.subscriptions (nome + nível). Quando

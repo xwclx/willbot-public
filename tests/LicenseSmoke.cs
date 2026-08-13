@@ -66,6 +66,22 @@ class LicenseSmoke {
             RefreshedSessionId = sessionId;
             return MakeResult();
         }
+        // Forgot: simula o endpoint type=forgot. Os casos de teste controlam
+        // ForgotSuccess/ForgotNetworkFault/ForgotMessage; ForgotEmail captura o
+        // e-mail enviado (mesmo comportamento do cliente real, que não ecoa o
+        // e-mail em mensagens).
+        public bool ForgotSuccess = true;
+        public bool ForgotNetworkFault;
+        public string ForgotMessage = "Instruções de recuperação enviadas para o e-mail";
+        public string ForgotEmail;
+        public LicencaResult ForgotPassword(string email, string hwid) {
+            ForgotEmail = email;
+            LicencaResult r = default(LicencaResult);
+            r.Success = ForgotSuccess;
+            r.Message = ForgotMessage;
+            r.NetworkFault = ForgotNetworkFault;
+            return r;
+        }
         LicencaResult MakeResult() {
             LicencaResult r = default(LicencaResult);
             r.Success = Success;
@@ -945,6 +961,137 @@ class LicenseSmoke {
                 Need(msg50.IndexOf("cadastrado", StringComparison.OrdinalIgnoreCase) >= 0,
                      "mensagem de e-mail duplicado: '" + msg50 + "'");
                 Console.WriteLine("[OK] TryRegisterFree: e-mail já cadastrado encerra o pacote sem queimar chaves");
+            }
+
+            // =================================================================
+            // CORREÇÃO SESSIONID: o init devolve sessionid e register/login/
+            // forgot usam esse valor (não vazio) no corpo das chamadas. Sem
+            // rede: exercitamos as partes testáveis do KeyAuthClient real via
+            // reflexão (extração do sessionid do init + montagem do corpo).
+            // =================================================================
+
+            // 51) ExtractSessionId extrai o sessionid da resposta do init e o
+            // corpo do register/login/forgot usa o valor não vazio.
+            {
+                System.Reflection.MethodInfo extract = typeof(KeyAuthClient).GetMethod(
+                    "ExtractSessionId",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                Need(extract != null, "ExtractSessionId deveria existir no KeyAuthClient");
+                string initResponse = "{\"success\":true,\"message\":\"ok\",\"sessionid\":\"init-sess-9f8e\",\"info\":{\"username\":\"app\"}}";
+                string sid = (string)extract.Invoke(null, new object[] { initResponse });
+                Need(sid == "init-sess-9f8e", "ExtractSessionId deveria ler o sessionid do init: '" + sid + "'");
+                Need(sid.Length > 0, "sessionid do init nao pode ser vazio");
+                string sidNone = (string)extract.Invoke(null, new object[] { "{\"success\":false,\"message\":\"invalid init\"}" });
+                Need(sidNone.Length == 0, "ExtractSessionId sem sessionid deveria retornar vazio");
+                // O corpo do register montado com o sessionid do init (não vazio).
+                System.Reflection.MethodInfo buildReg = typeof(KeyAuthClient).GetMethod(
+                    "BuildRegisterBody",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                Need(buildReg != null, "BuildRegisterBody deveria existir no KeyAuthClient");
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app"; LicenseConfig.AppVersion = "";
+                string regBody = (string)buildReg.Invoke(null, new object[] { sid, "user@example.com", "senha", "KEY-NEW", "hwid1" });
+                Need(regBody.IndexOf("&sessionid=", StringComparison.Ordinal) >= 0,
+                     "corpo do register deveria conter &sessionid=: " + regBody);
+                string marker = "&sessionid=";
+                int idx = regBody.IndexOf(marker, StringComparison.Ordinal);
+                int valStart = idx + marker.Length;
+                int valEnd = regBody.IndexOf('&', valStart);
+                if (valEnd < 0) valEnd = regBody.Length;
+                string sidInBody = regBody.Substring(valStart, valEnd - valStart);
+                Need(sidInBody == "init-sess-9f8e", "corpo do register deveria usar o sessionid do init (nao vazio): '" + sidInBody + "'");
+                // Corpo do login também usa o sessionid do init.
+                System.Reflection.MethodInfo buildLogin = typeof(KeyAuthClient).GetMethod(
+                    "BuildLoginBody",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                string loginBody = (string)buildLogin.Invoke(null, new object[] { sid, "user@example.com", "senha", "hwid1" });
+                Need(loginBody.IndexOf("&sessionid=init-sess-9f8e", StringComparison.Ordinal) >= 0,
+                     "corpo do login deveria usar o sessionid do init: " + loginBody);
+                // Corpo do forgot envia username/email + sessionid do init.
+                System.Reflection.MethodInfo buildForgot = typeof(KeyAuthClient).GetMethod(
+                    "BuildForgotBody",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                string forgotBody = (string)buildForgot.Invoke(null, new object[] { sid, "user@example.com" });
+                Need(forgotBody.IndexOf("type=forgot", StringComparison.Ordinal) == 0,
+                     "corpo do forgot deveria comecar com type=forgot: " + forgotBody);
+                Need(forgotBody.IndexOf("&username=", StringComparison.Ordinal) >= 0 &&
+                     forgotBody.IndexOf("&email=", StringComparison.Ordinal) >= 0,
+                     "corpo do forgot deveria enviar username e email: " + forgotBody);
+                Need(forgotBody.IndexOf("&sessionid=init-sess-9f8e", StringComparison.Ordinal) >= 0,
+                     "corpo do forgot deveria usar o sessionid do init: " + forgotBody);
+                Console.WriteLine("[OK] sessionid: init devolve sessionid e register/login/forgot usam valor nao vazio no corpo");
+            }
+
+            // 52) Parse/tradução do forgot no KeyAuthClient: sucesso -> instruções
+            // enviadas; e-mail não encontrado; falha desconhecida -> aviso amigável
+            // + raw (nunca ecoa o e-mail digitado).
+            {
+                System.Reflection.MethodInfo parseForgot = typeof(KeyAuthClient).GetMethod(
+                    "ParseForgotResponse",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+                Need(parseForgot != null, "ParseForgotResponse deveria existir no KeyAuthClient");
+                string okBody = "{\"success\":true,\"message\":\"Successfully sent email\"}";
+                LicencaResult ok = (LicencaResult)parseForgot.Invoke(null, new object[] { okBody });
+                Need(ok.Success, "forgot com sucesso deveria ter Success=true");
+                Need(ok.Message == "Instruções de recuperação enviadas para o e-mail",
+                     "mensagem de sucesso do forgot: '" + ok.Message + "'");
+                string notFoundBody = "{\"success\":false,\"message\":\"User doesn't exist\"}";
+                LicencaResult nf = (LicencaResult)parseForgot.Invoke(null, new object[] { notFoundBody });
+                Need(!nf.Success, "forgot com e-mail nao encontrado deveria ter Success=false");
+                Need(nf.Message == "E-mail não encontrado", "mensagem de e-mail nao encontrado: '" + nf.Message + "'");
+                string rawFailBody = "{\"success\":false,\"message\":\"mailer not configured\"}";
+                LicencaResult rawF = (LicencaResult)parseForgot.Invoke(null, new object[] { rawFailBody });
+                Need(!rawF.Success && rawF.Message.IndexOf("Não foi possível enviar", StringComparison.Ordinal) >= 0,
+                     "forgot com falha desconhecida deveria mostrar aviso amigável + raw: '" + rawF.Message + "'");
+                Console.WriteLine("[OK] forgot: sucesso -> instrucoes; nao encontrado -> e-mail nao encontrado; desconhecido -> aviso + raw");
+            }
+
+            // 53) RequestPasswordReset via FakeServer: sucesso, e-mail não
+            // encontrado e falha de rede. O e-mail é capturado pelo servidor sem
+            // aparecer nas mensagens.
+            {
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+                LicenseConfig.FreeKey = "FREE-KEY"; LicenseConfig.FreeKeys = "K1";
+                server.ForgotSuccess = true; server.ForgotNetworkFault = false;
+                server.ForgotMessage = "Instruções de recuperação enviadas para o e-mail";
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                string msg53;
+                LicenseGate g53 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(g53.RequestPasswordReset("forgot@example.com", out msg53),
+                     "forgot com sucesso deveria retornar true: " + msg53);
+                Need(server.ForgotEmail == "forgot@example.com", "server recebeu o e-mail no forgot");
+                Need(msg53.IndexOf("Instruções", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de sucesso do forgot: '" + msg53 + "'");
+                Need(msg53.IndexOf("forgot@example.com", StringComparison.OrdinalIgnoreCase) < 0,
+                     "e-mail nao deveria vazar na mensagem do forgot: '" + msg53 + "'");
+                // E-mail não encontrado (mensagem já traduzida pelo cliente).
+                server.ForgotSuccess = false; server.ForgotNetworkFault = false;
+                server.ForgotMessage = "E-mail não encontrado";
+                Need(!g53.RequestPasswordReset("missing@example.com", out msg53),
+                     "forgot com e-mail inexistente deveria retornar false");
+                Need(msg53.IndexOf("E-mail não encontrado", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de e-mail nao encontrado: '" + msg53 + "'");
+                // Falha de rede.
+                server.ForgotSuccess = false; server.ForgotNetworkFault = true; server.ForgotMessage = "";
+                Need(!g53.RequestPasswordReset("net@example.com", out msg53),
+                     "forgot com rede falha deveria retornar false");
+                Need(msg53.IndexOf("Sem conexão", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de rede do forgot: '" + msg53 + "'");
+                Need(g53.State == LicenseState.NetworkFault, "forgot com rede falha -> NetworkFault");
+                Console.WriteLine("[OK] RequestPasswordReset: sucesso, e-mail nao encontrado, falha de rede");
+            }
+
+            // 54) RequestPasswordReset sem configuração -> "Licença não configurada".
+            {
+                LicenseConfig.OwnerId = ""; LicenseConfig.AppName = "";
+                server.ForgotSuccess = true; server.ForgotNetworkFault = false;
+                string msg54;
+                LicenseGate g54 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(!g54.RequestPasswordReset("x@example.com", out msg54),
+                     "forgot sem config nao deveria funcionar");
+                Need(msg54.IndexOf("não configurada", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de forgot sem config: '" + msg54 + "'");
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+                Console.WriteLine("[OK] RequestPasswordReset sem config -> 'Licença não configurada'");
             }
 
             Console.WriteLine("LICENSE SMOKE OK");

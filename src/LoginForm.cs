@@ -22,6 +22,8 @@ namespace UOPilotNew {
         Button loginButton;
         Button registerButton;
         Button cancelButton;
+        Label forgotLink;
+        bool forgotLinkEnabled;
         Label statusLabel;
         volatile bool busy;
 
@@ -134,12 +136,13 @@ namespace UOPilotNew {
             TableLayoutPanel panel = new TableLayoutPanel();
             panel.Dock = DockStyle.Fill;
             panel.ColumnCount = 1;
-            panel.RowCount = 4;
+            panel.RowCount = 5;
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
             panel.Controls.Add(FieldLabel("E-mail/usuário"), 0, 0);
             loginEmailBox = FieldBox();
             panel.Controls.Add(loginEmailBox, 0, 1);
@@ -147,6 +150,24 @@ namespace UOPilotNew {
             loginPasswordBox = FieldBox();
             loginPasswordBox.UseSystemPasswordChar = true;
             panel.Controls.Add(loginPasswordBox, 0, 3);
+            // Link "Esqueci minha senha" (aba Entrar): abre um prompt simples
+            // pedindo o e-mail e chama o forgot em ThreadPool. Sem configuração
+            // o link é desabilitado e vira um aviso discreto.
+            forgotLink = new Label();
+            forgotLink.Text = "Esqueci minha senha";
+            forgotLink.Dock = DockStyle.Fill;
+            forgotLink.TextAlign = ContentAlignment.MiddleLeft;
+            forgotLink.ForeColor = Color.FromArgb(130, 170, 230);
+            forgotLink.Cursor = Cursors.Hand;
+            forgotLink.Click += ForgotPasswordClick;
+            forgotLinkEnabled = !(string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName));
+            if (!forgotLinkEnabled) {
+                forgotLink.Text = "Ativação não configurada";
+                forgotLink.ForeColor = Color.FromArgb(120, 115, 100);
+                forgotLink.Cursor = Cursors.Default;
+            }
+            forgotLink.Enabled = forgotLinkEnabled;
+            panel.Controls.Add(forgotLink, 0, 4);
             page.Controls.Add(panel);
 
             loginButton = new ClassicButton();
@@ -250,6 +271,92 @@ namespace UOPilotNew {
             RunAuth(true, email, password, "Criando conta...");
         }
 
+        // Link "Esqueci minha senha" da aba Entrar: pede o e-mail (dialog simples)
+        // e chama o gate em ThreadPool, devolvendo o resultado no statusLabel sem
+        // travar a UI. O e-mail só entra no corpo da requisição.
+        void ForgotPasswordClick(object sender, EventArgs e) {
+            if (busy) return;
+            if (!EnsureConfigured()) return;
+            string email = PromptForEmail("Recuperar senha", "Digite o e-mail da conta cadastrada:");
+            if (email == null) return;
+            email = email.Trim();
+            if (email.Length == 0) {
+                SetStatus("Informe o e-mail cadastrado", Color.FromArgb(255, 138, 132));
+                return;
+            }
+            RunForgot(email);
+        }
+
+        // Prompt modal simples para capturar o e-mail. Retorna o texto digitado
+        // ou null se o usuário cancelar.
+        string PromptForEmail(string title, string promptText) {
+            using (Form dlg = new Form()) {
+                dlg.Text = title;
+                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
+                dlg.MaximizeBox = false;
+                dlg.MinimizeBox = false;
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.ClientSize = new Size(340, 122);
+                dlg.BackColor = Color.FromArgb(53, 51, 44);
+                dlg.ForeColor = Color.FromArgb(242, 235, 216);
+                dlg.Font = Font;
+                Label prompt = new Label();
+                prompt.Text = promptText;
+                prompt.SetBounds(12, 12, 316, 24);
+                prompt.ForeColor = Color.FromArgb(201, 192, 170);
+                TextBox box = new TextBox();
+                box.SetBounds(12, 40, 316, 24);
+                box.BackColor = Color.FromArgb(242, 235, 216);
+                box.ForeColor = Color.FromArgb(23, 23, 19);
+                Button send = new ClassicButton();
+                send.Text = "Enviar";
+                send.SetBounds(12, 80, 96, 28);
+                send.DialogResult = DialogResult.OK;
+                Button cancel = new ClassicButton();
+                cancel.Text = "Cancelar";
+                cancel.SetBounds(118, 80, 96, 28);
+                cancel.DialogResult = DialogResult.Cancel;
+                dlg.Controls.Add(prompt);
+                dlg.Controls.Add(box);
+                dlg.Controls.Add(send);
+                dlg.Controls.Add(cancel);
+                dlg.AcceptButton = send;
+                dlg.CancelButton = cancel;
+                if (dlg.ShowDialog(this) == DialogResult.OK) return box.Text;
+                return null;
+            }
+        }
+
+        // Chamada de rede do forgot em ThreadPool; o resultado volta na UI via
+        // BeginInvoke. O e-mail digitado nunca entra em mensagens ou exceções.
+        void RunForgot(string email) {
+            busy = true;
+            SetButtonsEnabled(false);
+            SetStatus("Enviando instruções de recuperação...", Color.FromArgb(224, 168, 57));
+            string capturedEmail = email;
+            ThreadPool.QueueUserWorkItem(delegate {
+                string message;
+                bool ok;
+                try {
+                    ok = gate.RequestPasswordReset(capturedEmail, out message);
+                } catch (Exception ex) {
+                    ok = false;
+                    message = "Falha ao recuperar senha: " + ex.Message;
+                }
+                try {
+                    BeginInvoke(new Action(delegate {
+                        busy = false;
+                        SetButtonsEnabled(true);
+                        SetStatus(message, ok ? Color.FromArgb(143, 209, 127) : Color.FromArgb(255, 138, 132));
+                    }));
+                } catch (ObjectDisposedException) {
+                    // Formulário fechado durante a chamada: ignora.
+                } catch (InvalidOperationException) {
+                    // Handle destruído durante a chamada: ignora.
+                }
+            });
+        }
+
         // Chamada de rede (login/register) em ThreadPool; o resultado volta na
         // UI via BeginInvoke. A senha nunca entra em mensagens ou exceções.
         // O cadastro de conta usa o PACOTE de chaves gratuitas (TryRegisterFree).
@@ -292,6 +399,7 @@ namespace UOPilotNew {
             loginButton.Enabled = enabled;
             registerButton.Enabled = enabled;
             cancelButton.Enabled = enabled;
+            if (forgotLink != null) forgotLink.Enabled = forgotLinkEnabled && enabled;
         }
 
         void SetStatus(string text, Color color) {
