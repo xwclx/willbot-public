@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace UOPilotNew {
     public enum LicenseState { NotConfigured, NotActivated, Active, OfflineGrace, Expired, NetworkFault }
@@ -263,6 +264,149 @@ namespace UOPilotNew {
             return AuthenticateAccount(true, email, password, licenseKey, out message);
         }
 
+        // Chaves do PACOTE gratuito (LicenseConfig.FreeKeys, separadas por ';').
+        // Cada chave é aparada (trim) e vazias são removidas. Nunca retorna null.
+        public string[] GetFreeKeys() {
+            string raw = LicenseConfig.FreeKeys;
+            if (string.IsNullOrEmpty(raw)) return new string[0];
+            string[] parts = raw.Split(';');
+            List<string> keys = new List<string>();
+            foreach (string part in parts) {
+                string trimmed = part.Trim();
+                if (trimmed.Length > 0) keys.Add(trimmed);
+            }
+            return keys.ToArray();
+        }
+
+        // Cadastro de conta gratuita usando o PACOTE de chaves FREE. O programa
+        // tenta CADA chave em sequência até uma funcionar (pulando chaves já
+        // usadas/inválidas/expiradas), o que permite que N clientes criem conta
+        // com o mesmo executável. Em sucesso salva cache com AuthMode=account.
+        //  - Falha de rede interrompe o pacote (não queima as chaves restantes).
+        //  - Falha de conta (e-mail já cadastrado, senha, conta desativada etc.)
+        //    também encerra e devolve a causa real sem escondê-la.
+        //  - Se TODAS falharem por chave -> mensagem de "esgotado".
+        public bool TryRegisterFree(string email, string password, out string message) {
+            message = "";
+            if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            string[] keys = GetFreeKeys();
+            if (keys.Length == 0) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Chave gratuita não configurada";
+                return false;
+            }
+            if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Informe e-mail e senha";
+                return false;
+            }
+            string hwid = hwidProvider.GetHwid();
+            foreach (string key in keys) {
+                LicencaResult result = server.Register(email, password, key, hwid);
+                if (result.NotConfigured) {
+                    State = LicenseState.NotConfigured;
+                    ExpiryUtc = null;
+                    message = NotConfiguredMessage;
+                    return false;
+                }
+                if (result.NetworkFault) {
+                    State = LicenseState.NetworkFault;
+                    ExpiryUtc = null;
+                    message = "Sem conexão com o servidor — tente novamente";
+                    return false;
+                }
+                if (result.Success) {
+                    // Mesmo fail-closed do TryActivate/TryRegister: subscrição
+                    // PAGA exige expiry real; tier FREE com expiry ausente/0 vira
+                    // LIFETIME (sentinel). Resposta sem expiry em subscrição não
+                    // gratuita NÃO concede — pula para a próxima chave do pacote.
+                    long expiryTicks;
+                    if (!TryResolveExpiry(IsFreeTierName(result.SubscriptionName), result.ExpiryUtc, out expiryTicks)) {
+                        continue;
+                    }
+                    DateTime now = NormalizeUtc(nowProvider());
+                    LicenseCacheData data = new LicenseCacheData();
+                    data.Key = ""; // modo conta não guarda chave de ativação
+                    data.Hwid = hwid;
+                    data.ExpiryTicks = expiryTicks;
+                    data.LastContactTicks = now.Ticks;
+                    data.AuthMode = "account";
+                    data.Email = email;          // somente exibição
+                    data.SessionId = result.SessionId;
+                    data.SubscriptionName = result.SubscriptionName;
+                    data.SubscriptionLevel = result.SubscriptionLevel;
+                    store.Save(data);
+                    State = LicenseState.Active;
+                    ExpiryUtc = new DateTime(expiryTicks, DateTimeKind.Utc);
+                    message = "Conta criada com sucesso";
+                    return true;
+                }
+                // Falha de CHAVE (usada/inválida/expirada): pula e tenta a
+                // próxima. Falha de CONTA (e-mail duplicado, senha incorreta,
+                // conta desativada) encerra sem queimar o resto do pacote.
+                if (!IsFreeKeyFailure(result.Message)) {
+                    State = LicenseState.NotActivated;
+                    ExpiryUtc = null;
+                    message = string.IsNullOrEmpty(result.Message) ? "Falha no cadastro" : result.Message;
+                    return false;
+                }
+            }
+            State = LicenseState.NotActivated;
+            ExpiryUtc = null;
+            message = "Cadastro gratuito esgotado no momento — entre em contato com o suporte";
+            return false;
+        }
+
+        // Distingue falha da CHAVE (usada/inválida/expirada/vínculo) de falha da
+        // CONTA/sessão (e-mail já cadastrado, senha incorreta, conta desativada).
+        // Só falha de chave deve fazer o pacote tentar a próxima; falha de conta
+        // encerra imediatamente para não queimar chaves nem esconder a causa real.
+        // Aceita mensagens em inglês (API) e PT-BR (tradução do KeyAuthClient).
+        static bool IsFreeKeyFailure(string message) {
+            if (string.IsNullOrEmpty(message)) return false;
+            string lower = message.ToLowerInvariant();
+            // Falha de CONTA/sessão encerra o pacote.
+            if (lower.IndexOf("e-mail", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("email", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("usuário", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("usuario", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("username", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("password", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("senha", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("cadastrad", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("desativad", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("banned", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("conta", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("session", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("sessão", StringComparison.Ordinal) >= 0) {
+                return false;
+            }
+            // Indícios de falha de CHAVE: o pacote pula essa chave.
+            if (lower.IndexOf("key", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("license", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("chave", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("ativad", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("usad", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("used", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("inval", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("invalid", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("inválid", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("expired", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("expirad", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("hwid", StringComparison.Ordinal) >= 0 ||
+                lower.IndexOf("vinculad", StringComparison.Ordinal) >= 0) {
+                return true;
+            }
+            return false;
+        }
+
         // Fluxo comum de register/login. Mantém as mesmas garantias do
         // TryActivate: config presente, fail-closed em resposta sem expiry,
         // HWID da máquina atual, UTC.
@@ -274,9 +418,10 @@ namespace UOPilotNew {
                 message = NotConfiguredMessage;
                 return false;
             }
-            // Cadastro obriga a chave gratuita embutida configurada: sem ela o
-            // "Criar conta" fica bloqueado (fail-closed, nunca abre caminho).
-            if (isRegister && string.IsNullOrEmpty(LicenseConfig.FreeKey)) {
+            // Cadastro obriga uma chave gratuita embutida configurada (FreeKey
+            // legada OU o pacote FreeKeys): sem elas o "Criar conta" fica
+            // bloqueado (fail-closed, nunca abre caminho).
+            if (isRegister && string.IsNullOrEmpty(LicenseConfig.FreeKey) && string.IsNullOrEmpty(LicenseConfig.FreeKeys)) {
                 State = LicenseState.NotActivated;
                 ExpiryUtc = null;
                 message = "Chave gratuita não configurada";

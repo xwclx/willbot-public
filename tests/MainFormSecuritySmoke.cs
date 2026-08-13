@@ -107,7 +107,7 @@ class MainFormSecuritySmoke {
         Type loginType=app.GetType("UOPilotNew.LoginForm",true);Need(loginType!=null,"LoginForm ausente");
         Need(loginType.GetField("loginButton",hidden)!=null,"LoginForm sem botão Entrar");
         Need(loginType.GetField("registerButton",hidden)!=null,"LoginForm sem botão Criar conta");
-        Need(loginType.GetField("loginEmailBox",hidden)!=null&&loginType.GetField("loginPasswordBox",hidden)!=null&&loginType.GetField("registerKeyBox",hidden)!=null,"LoginForm sem campos de conta");
+        Need(loginType.GetField("loginEmailBox",hidden)!=null&&loginType.GetField("loginPasswordBox",hidden)!=null&&loginType.GetField("registerEmailBox",hidden)!=null&&loginType.GetField("registerPasswordBox",hidden)!=null,"LoginForm sem campos de conta");
         Need(loginType.GetConstructor(BindingFlags.Instance|BindingFlags.Public,null,new Type[]{typeof(LicenseGate)},null)!=null,"construtor LoginForm(LicenseGate) ausente");
         Need(main.GetMethod("OpenAccountLogin",hidden)!=null&&main.GetMethod("OpenAccountRegister",hidden)!=null,"caminho de conta ausente no MainForm");
         Need(main.GetMethod("LogoutAccountFromUi",hidden)!=null,"Sair da conta ausente no MainForm");
@@ -147,9 +147,9 @@ class MainFormSecuritySmoke {
         Need(gateType.GetProperty("IsFreeTier")!=null,"LicenseGate.IsFreeTier ausente");
         // Sem configuração: sem autenticação, Edition Free (bloqueia uso) e o
         // LoginForm exibe o aviso de "não configurada".
-        string savedOwner=LicenseConfig.OwnerId,savedApp=LicenseConfig.AppName,savedFree=LicenseConfig.FreeKey;
+        string savedOwner=LicenseConfig.OwnerId,savedApp=LicenseConfig.AppName,savedFree=LicenseConfig.FreeKey,savedFreeKeys=LicenseConfig.FreeKeys;
         try{
-            LicenseConfig.OwnerId="";LicenseConfig.AppName="";LicenseConfig.FreeKey="";
+            LicenseConfig.OwnerId="";LicenseConfig.AppName="";LicenseConfig.FreeKey="";LicenseConfig.FreeKeys="";
             LicenseGate unconfigured=new LicenseGate();
             Need(!unconfigured.IsAuthenticated,"sem config não autentica");
             Need(unconfigured.CurrentEdition==Edition.Free,"sem config -> Edition Free");
@@ -159,20 +159,21 @@ class MainFormSecuritySmoke {
                 Need(HasText(lfUn,"não configurada"),"LoginForm sem config deveria exibir 'não configurada'");
             }finally{if(lfUn!=null)lfUn.Dispose();}
         }finally{
-            LicenseConfig.OwnerId=savedOwner;LicenseConfig.AppName=savedApp;LicenseConfig.FreeKey=savedFree;
+            LicenseConfig.OwnerId=savedOwner;LicenseConfig.AppName=savedApp;LicenseConfig.FreeKey=savedFree;LicenseConfig.FreeKeys=savedFreeKeys;
         }
-        // "Criar conta" pré-preenche a chave gratuita embutida (somente leitura).
+        // "Criar conta" usa o PACOTE de chaves gratuitas (FreeKeys): o campo de
+        // chave foi removido e a aba mostra o aviso "A chave gratuita está
+        // incluída" (o TryRegisterFree tenta o pool em sequência).
         try{
-            LicenseConfig.FreeKey="FREE-KEY-TEST";
+            LicenseConfig.FreeKey="";LicenseConfig.FreeKeys="FREE-KEY-TEST";
             Form lfPre=null;try{
                 lfPre=(Form)loginType.GetConstructor(BindingFlags.Instance|BindingFlags.Public,null,new Type[]{typeof(LicenseGate)},null).Invoke(new object[]{new LicenseGate()});
                 lfPre.CreateControl();Application.DoEvents();
-                TextBox regKey=Field<TextBox>(loginType,lfPre,"registerKeyBox",hidden);
-                Need(regKey.Text=="FREE-KEY-TEST","registerKeyBox deveria pré-preencher FreeKey: '"+regKey.Text+"'");
-                Need(regKey.ReadOnly,"registerKeyBox deveria ser somente leitura (chave embutida)");
+                Need(loginType.GetField("registerKeyBox",hidden)==null,"registerKeyBox deveria ter sido removido (chave vem do pacote)");
+                Need(HasText(lfPre,"A chave gratuita está incluída"),"aba Criar conta deveria exibir 'A chave gratuita está incluída'");
             }finally{if(lfPre!=null)lfPre.Dispose();}
         }finally{
-            LicenseConfig.FreeKey=savedFree;
+            LicenseConfig.FreeKey=savedFree;LicenseConfig.FreeKeys=savedFreeKeys;
         }
         Need(!master.Enabled,"Heal master deve estar desabilitado na versão gratuita");
         Need(((CheckBox)main.GetField("pushLootEnabled",hidden).GetValue(form)).Enabled==false,"Push Loot checkbox deve estar desabilitado na versão gratuita");

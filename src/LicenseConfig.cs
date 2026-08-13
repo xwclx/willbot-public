@@ -17,15 +17,23 @@ namespace UOPilotNew {
     // cadastro de conta gratuita fica bloqueado com "Chave gratuita não
     // configurada".
     //
+    // FreeKeys é o PACOTE de chaves gratuitas (pool): todas as chaves FREE
+    // embutidas separadas por ';' (ex.: "K1;K2;K3"). O cadastro de conta
+    // (TryRegisterFree) tenta CADA chave em sequência até uma funcionar,
+    // pulando chaves já usadas — assim N clientes conseguem criar conta com o
+    // mesmo executável. Quando vazio, o cadastro gratuito fica bloqueado com
+    // "Chave gratuita não configurada".
+    //
     // Esta classe é partial: build.ps1 gera src\LicenseConfig.g.cs (ignorado
     // pelo git) com um construtor estático que sobrescreve OwnerId/AppName/
-    // AppVersion/FreeKey a partir de assets\keyauth.config.txt. Quando o
-    // arquivo não existe, o .g.cs não é gerado e os valores abaixo (vazios)
+    // AppVersion/FreeKey/FreeKeys a partir de assets\keyauth.config.txt. Quando
+    // o arquivo não existe, o .g.cs não é gerado e os valores abaixo (vazios)
     // permanecem.
     public static partial class LicenseConfig {
         public static string OwnerId = "";
         public static string AppName = "";
         public static string AppVersion = "";
         public static string FreeKey = "";
+        public static string FreeKeys = "";
     }
 }

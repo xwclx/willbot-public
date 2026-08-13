@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UOPilotNew;
 
@@ -23,6 +24,13 @@ class LicenseSmoke {
         public string LoginEmail;
         public string LoginPassword;
         public string RefreshedSessionId;
+        // Suporte ao PACOTE de chaves FREE (pool): UsedKeys são chaves já usadas
+        // (Register devolve falha de chave), NetworkFaultAtCall>0 faz a N-ésima
+        // chamada Register falhar por rede, RegisterCallCount conta as tentativas.
+        public List<string> UsedKeys = new List<string>();
+        public int NetworkFaultAtCall;
+        public int RegisterCallCount;
+        public string UsedKeyMessage = "Key already in use";
         public LicencaResult Activate(string key, string hwid) {
             ActivatedKey = key;
             ActivatedHwid = hwid;
@@ -32,6 +40,21 @@ class LicenseSmoke {
             RegisteredEmail = email;
             RegisteredPassword = password;
             RegisteredKey = licenseKey;
+            RegisterCallCount++;
+            if (NetworkFaultAtCall > 0 && RegisterCallCount == NetworkFaultAtCall) {
+                LicencaResult nf = default(LicencaResult);
+                nf.Success = false;
+                nf.Message = "Falha de rede: tente novamente";
+                nf.NetworkFault = true;
+                return nf;
+            }
+            if (UsedKeys.Contains(licenseKey)) {
+                LicencaResult used = default(LicencaResult);
+                used.Success = false;
+                used.Message = UsedKeyMessage;
+                used.ExpiryUtc = Expiry;
+                return used;
+            }
             return MakeResult();
         }
         public LicencaResult Login(string email, string password, string hwid) {
@@ -112,7 +135,7 @@ class LicenseSmoke {
             DateTime t = DateTime.UtcNow;
 
             // 1) Config vazio -> NotConfigured, sem premium
-            LicenseConfig.OwnerId = ""; LicenseConfig.AppName = ""; LicenseConfig.AppVersion = ""; LicenseConfig.FreeKey = "";
+            LicenseConfig.OwnerId = ""; LicenseConfig.AppName = ""; LicenseConfig.AppVersion = ""; LicenseConfig.FreeKey = ""; LicenseConfig.FreeKeys = "";
             LicenseGate gate = new LicenseGate(server, hwid, store, clock.Now);
             Need(gate.Evaluate() == LicenseState.NotConfigured, "config vazio deveria ser NotConfigured");
             Need(!gate.IsPremium, "config vazio nao concede premium");
@@ -530,10 +553,11 @@ class LicenseSmoke {
                 Console.WriteLine("[OK] conta expirada -> sem acesso (fail-closed)");
             }
 
-            // 31) Register sem FreeKey configurada -> bloqueado com mensagem
-            // clara, sem chamar o servidor nem salvar cache.
+            // 31) Register sem FreeKey/FreeKeys configurada -> bloqueado com
+            // mensagem clara, sem chamar o servidor nem salvar cache.
             {
                 LicenseConfig.FreeKey = "";
+                LicenseConfig.FreeKeys = "";
                 server.Success = true; server.NetworkFault = false; server.Message = "ok";
                 server.Expiry = t.AddDays(30); server.SessionId = "sess-reg";
                 server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
@@ -545,6 +569,7 @@ class LicenseSmoke {
                 Need(store.Data == null, "register sem FreeKey nao salva cache");
                 Console.WriteLine("[OK] register sem FreeKey configurada -> mensagem de bloqueio, sem cache");
                 LicenseConfig.FreeKey = "FREE-KEY";
+                LicenseConfig.FreeKeys = "FREE-KEY";
             }
 
             // 32) Parse real do KeyAuthClient: info.subscriptions preenche
@@ -772,6 +797,154 @@ class LicenseSmoke {
                 Need(gate.Evaluate() == LicenseState.Active && gate.IsFreeTier && !gate.IsPremium,
                      "cache FREE sentinel + lastContact antigo -> Active (lifetime)");
                 Console.WriteLine("[OK] cache pago expiry 0 -> nunca Active; cache FREE sentinel -> Active sempre");
+            }
+
+            // =================================================================
+            // PACOTE DE CHAVES FREE (pool): TryRegisterFree + GetFreeKeys
+            // =================================================================
+
+            // 43) GetFreeKeys: parse do pool ';' com trim e remoção de vazias.
+            {
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+                LicenseConfig.FreeKeys = "  K1 ; K2;K3;  ;K4 ";
+                LicenseGate g43 = new LicenseGate(server, hwid, store, clock.Now);
+                string[] ks = g43.GetFreeKeys();
+                Need(ks.Length == 4, "GetFreeKeys deveria retornar 4 chaves, veio " + ks.Length);
+                Need(ks[0] == "K1" && ks[1] == "K2" && ks[2] == "K3" && ks[3] == "K4",
+                     "GetFreeKeys deveria trim e remover vazias: " + string.Join(",", ks));
+                LicenseConfig.FreeKeys = "";
+                Need(new LicenseGate(server, hwid, store, clock.Now).GetFreeKeys().Length == 0,
+                     "FreeKeys vazio -> GetFreeKeys vazio");
+                Console.WriteLine("[OK] GetFreeKeys: parse com ';' trima e remove vazias");
+            }
+
+            // 44) TryRegisterFree: tenta sequência, K1 usada, ativa com K2.
+            {
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+                LicenseConfig.FreeKey = "FREE-KEY"; LicenseConfig.FreeKeys = "K1;K2;K3";
+                server.Success = true; server.NetworkFault = false; server.NetworkFaultAtCall = 0;
+                server.Message = "ok"; server.Expiry = null; server.SessionId = "sess-free1";
+                server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
+                server.UsedKeys.Clear(); server.UsedKeys.Add("K1"); server.RegisterCallCount = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                string msg44;
+                LicenseGate g44 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(g44.TryRegisterFree("pool@example.com", "senha", out msg44),
+                     "registro do pacote deveria funcionar: " + msg44);
+                Need(msg44 == "Conta criada com sucesso", "mensagem do pacote: '" + msg44 + "'");
+                Need(server.RegisteredKey == "K2", "deveria pular K1 (usada) e ativar com K2, veio: " + server.RegisteredKey);
+                Need(server.RegisterCallCount == 2, "deveria tentar 2 chaves (K1 usada + K2), veio " + server.RegisterCallCount);
+                Need(store.Data != null && store.Data.AuthMode == "account", "cache account salvo no registro do pacote");
+                Need(store.Data.SubscriptionName == "FREE", "subscrição FREE salva no cache");
+                Need(g44.IsAuthenticated && g44.CurrentEdition == Edition.Free,
+                     "conta free do pacote -> autenticado Edition Free");
+                Console.WriteLine("[OK] TryRegisterFree: tenta K1 (usada), ativa com K2, cache account salvo");
+            }
+
+            // 45) TryRegisterFree: TODAS as chaves usadas -> "esgotado", sem cache.
+            {
+                server.Success = true; server.NetworkFault = false; server.NetworkFaultAtCall = 0;
+                server.UsedKeys.Clear(); server.UsedKeys.Add("K1"); server.UsedKeys.Add("K2"); server.UsedKeys.Add("K3");
+                server.RegisterCallCount = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                string msg45;
+                LicenseGate g45 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(!g45.TryRegisterFree("pool2@example.com", "senha", out msg45),
+                     "todas usadas nao deveria cadastrar");
+                Need(msg45.IndexOf("esgotado", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de esgotado: '" + msg45 + "'");
+                Need(server.RegisterCallCount == 3, "deveria tentar as 3 chaves, veio " + server.RegisterCallCount);
+                Need(store.Data == null, "esgotado nao salva cache");
+                Console.WriteLine("[OK] TryRegisterFree: todas usadas -> 'Cadastro gratuito esgotado' sem cache");
+            }
+
+            // 46) TryRegisterFree: rede falha na 2ª chave -> PARA, não tenta a 3ª.
+            {
+                server.Success = true; server.NetworkFault = false; server.NetworkFaultAtCall = 2;
+                server.UsedKeys.Clear(); server.UsedKeys.Add("K1"); server.RegisterCallCount = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                string msg46;
+                LicenseGate g46 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(!g46.TryRegisterFree("pool3@example.com", "senha", out msg46),
+                     "rede falha nao deveria cadastrar");
+                Need(msg46.IndexOf("Sem conexão", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de rede: '" + msg46 + "'");
+                Need(g46.State == LicenseState.NetworkFault, "rede falha -> NetworkFault");
+                Need(server.RegisterCallCount == 2, "rede falhou na 2ª -> nao deveria tentar a 3ª, veio " + server.RegisterCallCount);
+                Need(store.Data == null, "rede falha nao salva cache");
+                Console.WriteLine("[OK] TryRegisterFree: rede falha na 2ª -> para, nao tenta a 3ª");
+            }
+
+            // 47) TryRegisterFree: FreeKeys vazio -> "não configurada", sem rede.
+            {
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+                LicenseConfig.FreeKeys = "";
+                server.RegisterCallCount = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                string msg47;
+                LicenseGate g47 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(!g47.TryRegisterFree("pool4@example.com", "senha", out msg47),
+                     "FreeKeys vazio nao deveria cadastrar");
+                Need(msg47.IndexOf("Chave gratuita não configurada", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de FreeKeys vazio: '" + msg47 + "'");
+                Need(server.RegisterCallCount == 0, "FreeKeys vazio nao chama o servidor");
+                Need(store.Data == null, "FreeKeys vazio nao salva cache");
+                Console.WriteLine("[OK] TryRegisterFree: FreeKeys vazio -> 'não configurada' sem rede");
+            }
+
+            // 48) Chave paga explícita (TryRegister) continua funcionando.
+            {
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+                LicenseConfig.FreeKey = "FREE-KEY"; LicenseConfig.FreeKeys = "K1;K2;K3";
+                server.Success = true; server.NetworkFault = false; server.NetworkFaultAtCall = 0;
+                server.Message = "ok"; server.Expiry = t.AddDays(30); server.SessionId = "sess-pay-reg";
+                server.SubscriptionName = "MENSAL"; server.SubscriptionLevel = 2;
+                server.UsedKeys.Clear(); server.RegisterCallCount = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                string msg48;
+                LicenseGate g48 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(g48.TryRegister("payreg@example.com", "senha", "KEY-PAGA-EXPLICITA", out msg48),
+                     "register com chave explicita deveria continuar: " + msg48);
+                Need(server.RegisteredKey == "KEY-PAGA-EXPLICITA", "chave explicita enviada ao servidor: " + server.RegisteredKey);
+                Need(store.Data != null && store.Data.SubscriptionName == "MENSAL" && g48.IsPremium,
+                     "registro pago explicito -> Premium, cache MENSAL");
+                Console.WriteLine("[OK] TryRegister (chave paga explícita) continua funcionando");
+            }
+
+            // 49) Pool com subscrição FREE sem expiry -> lifetime, Edition Free.
+            {
+                LicenseConfig.FreeKeys = "K1;K2;K3";
+                server.Success = true; server.NetworkFault = false; server.NetworkFaultAtCall = 0;
+                server.Message = "ok"; server.Expiry = null; server.SessionId = "sess-free-lt";
+                server.SubscriptionName = "FREE"; server.SubscriptionLevel = 0;
+                server.UsedKeys.Clear(); server.RegisterCallCount = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                string msg49;
+                LicenseGate g49 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(g49.TryRegisterFree("pool5@example.com", "senha", out msg49),
+                     "registro free pacote: " + msg49);
+                Need(store.Data != null && store.Data.ExpiryTicks == LicenseGate.LifetimeExpiryTicks,
+                     "FREE sem expiry -> sentinel lifetime no cache");
+                Need(g49.IsAuthenticated && g49.IsFreeTier && !g49.IsPremium,
+                     "free pacote -> autenticado, Edition Free, sem premium");
+                Console.WriteLine("[OK] TryRegisterFree: subscrição FREE sem expiry -> lifetime, Edition Free");
+            }
+
+            // 50) Falha de CONTA (e-mail já cadastrado) encerra o pacote sem
+            // queimar as chaves restantes nem esconder a causa real.
+            {
+                server.Success = false; server.NetworkFault = false; server.NetworkFaultAtCall = 0;
+                server.Message = "Este e-mail já está cadastrado"; server.Expiry = null;
+                server.UsedKeys.Clear(); server.RegisterCallCount = 0;
+                store.Data = null; hwid.Value = "hwid1"; clock.Value = t;
+                string msg50;
+                LicenseGate g50 = new LicenseGate(server, hwid, store, clock.Now);
+                Need(!g50.TryRegisterFree("dup@example.com", "senha", out msg50),
+                     "e-mail duplicado nao deveria cadastrar");
+                Need(server.RegisterCallCount == 1, "e-mail duplicado nao deveria tentar outras chaves, veio " + server.RegisterCallCount);
+                Need(msg50.IndexOf("cadastrado", StringComparison.OrdinalIgnoreCase) >= 0,
+                     "mensagem de e-mail duplicado: '" + msg50 + "'");
+                Console.WriteLine("[OK] TryRegisterFree: e-mail já cadastrado encerra o pacote sem queimar chaves");
             }
 
             Console.WriteLine("LICENSE SMOKE OK");

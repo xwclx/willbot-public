@@ -19,7 +19,6 @@ namespace UOPilotNew {
         TextBox loginPasswordBox;
         TextBox registerEmailBox;
         TextBox registerPasswordBox;
-        TextBox registerKeyBox;
         Button loginButton;
         Button registerButton;
         Button cancelButton;
@@ -120,16 +119,13 @@ namespace UOPilotNew {
             }
             AcceptButton = tabs.SelectedIndex == 1 ? registerButton : loginButton;
 
-            // "Criar conta" usa a CHAVE GRÁTIS embutida (LicenseConfig.FreeKey),
-            // pré-preenchida e somente leitura: o cliente só digita e-mail+senha.
-            if (registerKeyBox != null) {
-                registerKeyBox.Text = LicenseConfig.FreeKey == null ? "" : LicenseConfig.FreeKey;
-                registerKeyBox.ReadOnly = true;
-            }
-
+            // "Criar conta" usa o PACOTE de chaves gratuitas (LicenseConfig.
+            // FreeKeys): o campo de chave foi removido — o cliente só digita
+            // e-mail+senha e o programa tenta cada chave até uma funcionar.
+            // O aviso visual fica na própria aba (BuildRegisterTab).
             if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) {
                 SetStatus("Ativação não configurada — entre em contato com o suporte", Color.FromArgb(255, 138, 132));
-            } else if (string.IsNullOrEmpty(LicenseConfig.FreeKey)) {
+            } else if (string.IsNullOrEmpty(LicenseConfig.FreeKeys)) {
                 SetStatus("Chave gratuita não configurada — entre em contato com o suporte", Color.FromArgb(255, 138, 132));
             }
         }
@@ -166,14 +162,13 @@ namespace UOPilotNew {
             TableLayoutPanel panel = new TableLayoutPanel();
             panel.Dock = DockStyle.Fill;
             panel.ColumnCount = 1;
-            panel.RowCount = 6;
+            panel.RowCount = 5;
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
             panel.Controls.Add(FieldLabel("E-mail/usuário"), 0, 0);
             registerEmailBox = FieldBox();
             panel.Controls.Add(registerEmailBox, 0, 1);
@@ -181,9 +176,11 @@ namespace UOPilotNew {
             registerPasswordBox = FieldBox();
             registerPasswordBox.UseSystemPasswordChar = true;
             panel.Controls.Add(registerPasswordBox, 0, 3);
-            panel.Controls.Add(FieldLabel("Chave de assinatura"), 0, 4);
-            registerKeyBox = FieldBox();
-            panel.Controls.Add(registerKeyBox, 0, 5);
+            // A chave gratuita vem do pacote embutido: o cliente não precisa
+            // ver/editar a chave (TryRegisterFree tenta o pool em sequência).
+            Label freeHint = FieldLabel("A chave gratuita está incluída");
+            freeHint.ForeColor = Color.FromArgb(143, 209, 127);
+            panel.Controls.Add(freeHint, 0, 4);
             page.Controls.Add(panel);
 
             registerButton = new ClassicButton();
@@ -238,7 +235,7 @@ namespace UOPilotNew {
                 SetStatus("Informe e-mail e senha", Color.FromArgb(255, 138, 132));
                 return;
             }
-            RunAuth(false, email, password, "", "Verificando credenciais...");
+            RunAuth(false, email, password, "Verificando credenciais...");
         }
 
         void RegisterClick(object sender, EventArgs e) {
@@ -246,34 +243,29 @@ namespace UOPilotNew {
             if (!EnsureConfigured()) return;
             string email = registerEmailBox.Text == null ? "" : registerEmailBox.Text.Trim();
             string password = registerPasswordBox.Text == null ? "" : registerPasswordBox.Text;
-            string key = registerKeyBox.Text == null ? "" : registerKeyBox.Text.Trim();
             if (email.Length == 0 || password.Length == 0) {
-                SetStatus("Informe e-mail, senha e chave de assinatura", Color.FromArgb(255, 138, 132));
+                SetStatus("Informe e-mail e senha", Color.FromArgb(255, 138, 132));
                 return;
             }
-            if (key.Length == 0) {
-                SetStatus("Chave gratuita não configurada", Color.FromArgb(255, 138, 132));
-                return;
-            }
-            RunAuth(true, email, password, key, "Criando conta...");
+            RunAuth(true, email, password, "Criando conta...");
         }
 
         // Chamada de rede (login/register) em ThreadPool; o resultado volta na
         // UI via BeginInvoke. A senha nunca entra em mensagens ou exceções.
-        void RunAuth(bool isRegister, string email, string password, string key, string busyText) {
+        // O cadastro de conta usa o PACOTE de chaves gratuitas (TryRegisterFree).
+        void RunAuth(bool isRegister, string email, string password, string busyText) {
             busy = true;
             SetButtonsEnabled(false);
             SetStatus(busyText, Color.FromArgb(224, 168, 57));
             bool capturedRegister = isRegister;
             string capturedEmail = email;
             string capturedPassword = password;
-            string capturedKey = key;
             ThreadPool.QueueUserWorkItem(delegate {
                 string message;
                 bool ok;
                 try {
                     ok = capturedRegister
-                        ? gate.TryRegister(capturedEmail, capturedPassword, capturedKey, out message)
+                        ? gate.TryRegisterFree(capturedEmail, capturedPassword, out message)
                         : gate.TryLogin(capturedEmail, capturedPassword, out message);
                 } catch (Exception ex) {
                     ok = false;
