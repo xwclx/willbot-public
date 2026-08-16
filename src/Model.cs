@@ -12,10 +12,19 @@ namespace UOPilotNew {
         public void Normalize(){Modifiers&=GlobalHotkeyModifiers.Alt|GlobalHotkeyModifiers.Ctrl|GlobalHotkeyModifiers.Shift|GlobalHotkeyModifiers.Win;if(VirtualKey<1||VirtualKey>0xFE){VirtualKey=0;Enabled=false;}}
     }
     public class GlobalHotkeySettings {
-        public GlobalHotkeyBinding StopAll=new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x7B,Modifiers=GlobalHotkeyModifiers.None};
+        // STOP ALL é fixo em F12 puro e tem prioridade máxima: nunca pode ser
+        // editado, desativado ou roubado por outra hotkey. F-keys continuam
+        // permitidas sem modificador pela regra de segurança (que bloqueia
+        // apenas teclas de digitação — letras, números e espaço).
+        public static GlobalHotkeyBinding FixedStopAll(){return new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x7B,Modifiers=GlobalHotkeyModifiers.None};}
+        public GlobalHotkeyBinding StopAll=FixedStopAll();
         public GlobalHotkeyBinding PauseExceptHeal=new GlobalHotkeyBinding();
+        // Push Loot volta a ser executado pela hotkey (ferramenta como a
+        // munição do Trainer): sem hotkey padrão, configurável na página Tools.
         public GlobalHotkeyBinding PushLoot=new GlobalHotkeyBinding();
-        public void Normalize(){if(StopAll==null)StopAll=new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x7B,Modifiers=GlobalHotkeyModifiers.None};if(PauseExceptHeal==null)PauseExceptHeal=new GlobalHotkeyBinding();if(PushLoot==null)PushLoot=new GlobalHotkeyBinding();StopAll.Normalize();PauseExceptHeal.Normalize();PushLoot.Normalize();DisableDuplicate(PauseExceptHeal,StopAll);DisableDuplicate(PushLoot,StopAll);DisableDuplicate(PushLoot,PauseExceptHeal);}
+        // Trava Mira: hotkey global nova da aba Tools (armar/desarmar).
+        public GlobalHotkeyBinding AimLock=new GlobalHotkeyBinding();
+        public void Normalize(){StopAll=FixedStopAll();if(PauseExceptHeal==null)PauseExceptHeal=new GlobalHotkeyBinding();if(PushLoot==null)PushLoot=new GlobalHotkeyBinding();if(AimLock==null)AimLock=new GlobalHotkeyBinding();StopAll.Normalize();PauseExceptHeal.Normalize();PushLoot.Normalize();AimLock.Normalize();DisableDuplicate(PauseExceptHeal,StopAll);DisableDuplicate(PushLoot,StopAll);DisableDuplicate(PushLoot,PauseExceptHeal);DisableDuplicate(AimLock,StopAll);DisableDuplicate(AimLock,PauseExceptHeal);DisableDuplicate(AimLock,PushLoot);}
         static void DisableDuplicate(GlobalHotkeyBinding lower,GlobalHotkeyBinding higher){if(lower.Enabled&&higher.Enabled&&lower.VirtualKey==higher.VirtualKey&&lower.Modifiers==higher.Modifiers)lower.Enabled=false;}
     }
     public enum InputMouseButton { Left,Right }
@@ -43,15 +52,79 @@ namespace UOPilotNew {
         public TrainerSettings Trainer=new TrainerSettings();
         public ToolsSettings Tools=new ToolsSettings();
     }
+    // Calibração do template da food por visão (persistível). A aparência da food é
+    // única e só o número do stack muda — o matching por PRESENÇA de borda tolera isso.
+    public sealed class FoodCalibration {
+        public bool Set;
+        public int ReferenceWidth, ReferenceHeight;
+        public int TemplateWidth, TemplateHeight;
+        public byte[] Luminance = new byte[0];
+        public byte[] Edge = new byte[0];
+        public int EdgeCount;
+        public double IdentityThreshold = 40;
+        public FoodCalibration Copy() {
+            return new FoodCalibration { Set = Set, ReferenceWidth = ReferenceWidth, ReferenceHeight = ReferenceHeight,
+                TemplateWidth = TemplateWidth, TemplateHeight = TemplateHeight,
+                Luminance = Luminance == null ? null : (byte[])Luminance.Clone(),
+                Edge = Edge == null ? null : (byte[])Edge.Clone(),
+                EdgeCount = EdgeCount, IdentityThreshold = IdentityThreshold };
+        }
+    }
     public class ToolsSettings {
         public PushLootSettings PushLoot=new PushLootSettings();
-        public void Normalize(){if(PushLoot==null)PushLoot=new PushLootSettings();PushLoot.Normalize();}
+        // Eat Food All: ponto do slot da comida + intervalo de repetição.
+        public NormalizedClientPoint EatFoodPoint=new NormalizedClientPoint();
+        public int EatFoodIntervalMs=1000;
+        public bool EatFoodEnabled;
+        // Campos de visão LEGADOS (v12): mantidos apenas para desserializar configs
+        // antigas com segurança; o Tools agora é só ponto+intervalo e eles são zerados
+        // na normalização (nunca lidos pela UI/controller).
+        public bool EatFoodUseVision;
+        public NormalizedClientRectangle EatFoodSearchRegion=new NormalizedClientRectangle();
+        public List<FoodCalibration> EatFoodTemplates=new List<FoodCalibration>();
+        // Alarme de aparição (battle): região + sensibilidade + cooldown.
+        public NormalizedClientRectangle AlarmRegion=new NormalizedClientRectangle();
+        public bool AlarmEnabled;
+        public int AlarmSensitivity=2;
+        public int AlarmCooldownMs=2000;
+        // Alarme 2 (janela avulsa): mesma lógica do Alarme, mas a janela é
+        // escolhida explicitamente pelo usuário (não precisa ser o alvo anexado).
+        // A região é normalizada contra o cliente da janela escolhida.
+        public NormalizedClientRectangle Alarm2Region=new NormalizedClientRectangle();
+        public bool Alarm2Enabled;
+        public int Alarm2Sensitivity=2;
+        public int Alarm2CooldownMs=2000;
+        // Alarme 2 usa reconhecimento calibrado (igual ao Monk): o usuário
+        // captura um alvo (linha N da Battle List) e o alarme dispara quando
+        // aquele alvo específico aparece.
+        public MonkCalibration Alarm2Calibration=new MonkCalibration();
+        // Alarme 3 removido (usava Python/pyautogui; decisão do usuário 2026-08-15).
+        // Deslogar Char: quando o alarme correspondente disparar, envia Ctrl+L
+        // para a janela alvo (opcional, ativado por checkbox na UI).
+        public bool AlarmLogout;
+        public bool Alarm2Logout;
+        // Trava Mira removida (decisão do usuário 2026-08-15): AimLockItemPoint e
+        // AimLockEnabled foram removidos; configs antigas desserializam com segurança.
+        public void Normalize(){
+            if(PushLoot==null)PushLoot=new PushLootSettings();PushLoot.Normalize();
+            if(EatFoodPoint==null)EatFoodPoint=new NormalizedClientPoint();EatFoodPoint.Normalize();
+            if(EatFoodIntervalMs<300)EatFoodIntervalMs=300;if(EatFoodIntervalMs>30000)EatFoodIntervalMs=30000;
+            EatFoodUseVision=false;if(EatFoodSearchRegion==null)EatFoodSearchRegion=new NormalizedClientRectangle();EatFoodSearchRegion.Normalize();EatFoodSearchRegion.Set=false;
+            EatFoodTemplates=new List<FoodCalibration>();
+            if(AlarmRegion==null)AlarmRegion=new NormalizedClientRectangle();AlarmRegion.Normalize();
+            if(AlarmSensitivity<1)AlarmSensitivity=1;if(AlarmSensitivity>10)AlarmSensitivity=10;
+            if(AlarmCooldownMs<200)AlarmCooldownMs=200;if(AlarmCooldownMs>60000)AlarmCooldownMs=60000;
+            if(Alarm2Region==null)Alarm2Region=new NormalizedClientRectangle();Alarm2Region.Normalize();
+            if(Alarm2Sensitivity<1)Alarm2Sensitivity=1;if(Alarm2Sensitivity>10)Alarm2Sensitivity=10;
+            if(Alarm2CooldownMs<200)Alarm2CooldownMs=200;if(Alarm2CooldownMs>60000)Alarm2CooldownMs=60000;
+            if(Alarm2Calibration==null)Alarm2Calibration=new MonkCalibration();Alarm2Calibration.Normalize();
+        }
     }
     public class PushLootSettings {
         public bool Enabled;
         public NormalizedClientPoint Destination=new NormalizedClientPoint();
         public int HoldMilliseconds=250;
-        public void Normalize(){if(Destination==null)Destination=new NormalizedClientPoint();Destination.Normalize();if(HoldMilliseconds<100)HoldMilliseconds=100;if(HoldMilliseconds>2000)HoldMilliseconds=2000;}
+        public void Normalize(){if(Destination==null)Destination=new NormalizedClientPoint();Destination.Normalize();if(HoldMilliseconds<30)HoldMilliseconds=30;if(HoldMilliseconds>2000)HoldMilliseconds=2000;}
     }
     // Only calibration belongs to the profile. UI Enable/running flags are
     // intentionally absent so they can never leak into the XML.
@@ -176,6 +249,12 @@ namespace UOPilotNew {
         [XmlElement("Water")] public NormalizedClientPoint LegacyWater {get;set;}
         public bool ShouldSerializeLegacyWater(){return false;}
         public int RodToWaterDelayMs=500,CycleIntervalMs=2000,CycleLimit;
+        // Eat Fish LEGADO (v12): mantido apenas para desserializar configs antigas com segurança;
+        // o recurso foi removido e os campos são zerados na normalização (nunca lidos pela UI/controller).
+        public bool EatFishEnabled;
+        public string EatFishFolder="";
+        public List<FoodCalibration> EatFishTemplates=new List<FoodCalibration>();
+        public NormalizedClientRectangle EatFishSearchRegion=new NormalizedClientRectangle();
         public void Normalize(){
             if(Rod==null)Rod=new NormalizedClientPoint();if(WaterArea==null)WaterArea=new NormalizedClientRectangle();
             Rod.Normalize();
@@ -184,6 +263,8 @@ namespace UOPilotNew {
             if(RodToWaterDelayMs<100)RodToWaterDelayMs=100;if(RodToWaterDelayMs>60000)RodToWaterDelayMs=60000;
             if(CycleIntervalMs<250)CycleIntervalMs=250;if(CycleIntervalMs>60000)CycleIntervalMs=60000;
             if(CycleLimit<0)CycleLimit=0;if(CycleLimit>100000)CycleLimit=100000;
+            EatFishEnabled=false;EatFishFolder="";EatFishTemplates=new List<FoodCalibration>();
+            if(EatFishSearchRegion==null)EatFishSearchRegion=new NormalizedClientRectangle();EatFishSearchRegion.Normalize();EatFishSearchRegion.Set=false;
         }
     }
     // X/Y/W/H are always fractions of the client area and identify the bar interior, not its fill.
@@ -238,7 +319,7 @@ namespace UOPilotNew {
     [XmlRoot("Settings")]
     public class Settings {
         [XmlAttribute] public int Version=12;
-        public bool AlwaysOnTop;
+        public bool AlwaysOnTop=true;
         public string TargetTitle="";
         public uint TargetPid;
         public int CalibWidth, CalibHeight;

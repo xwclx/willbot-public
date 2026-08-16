@@ -42,7 +42,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke de barras falhou.' }
 & $barTest
 if ($LASTEXITCODE -ne 0) { throw 'Smoke sintético de barras falhou.' }
 $test = Join-Path $env:TEMP 'UOPilotNew.PersistenceSmoke.exe'
-& $csc /nologo /target:exe ("/out:" + $test) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\AutoFishingController.cs') (Join-Path $root 'tests\PersistenceSmoke.cs')
+& $csc /nologo /target:exe ("/out:" + $test) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\ToolsVision.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\AutoFishingController.cs') (Join-Path $root 'tests\PersistenceSmoke.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke falhou.' }
 & $test (Join-Path $env:TEMP 'uopilotnew-smoke.xml')
 if ($LASTEXITCODE -ne 0) { throw 'Smoke falhou.' }
@@ -81,6 +81,21 @@ $generalTest = Join-Path $env:TEMP 'UOPilotNew.GeneralControllerSmoke.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke GeneralController falhou.' }
 & $generalTest
 if ($LASTEXITCODE -ne 0) { throw 'Smoke GeneralController falhou.' }
+$toolsVisionTest = Join-Path $env:TEMP 'UOPilotNew.ToolsVisionSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $toolsVisionTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Core.dll (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\ToolsVision.cs') (Join-Path $root 'tests\ToolsVisionSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke ToolsVision (RegionChangeDetector) falhou.' }
+& $toolsVisionTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke ToolsVision (RegionChangeDetector) falhou.' }
+$eatFoodTest = Join-Path $env:TEMP 'UOPilotNew.EatFoodControllerSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $eatFoodTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\ToolsVision.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'src\EatFoodController.cs') (Join-Path $root 'tests\EatFoodControllerSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke Eat Food controller falhou.' }
+& $eatFoodTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke Eat Food controller falhou.' }
+$alarmTest = Join-Path $env:TEMP 'UOPilotNew.AlarmControllerSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $alarmTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\ToolsVision.cs') (Join-Path $root 'src\AlarmController.cs') (Join-Path $root 'tests\AlarmControllerSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke Alarme falhou.' }
+& $alarmTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke Alarme falhou.' }
 # Blocker B3: dois executáveis. Produção (UOPilotNew.exe, compilado SEM SMOKE)
 # para os smokes de reflexão/segurança; smoke (UOPilotNew.smoke.exe,
 # /define:SMOKE via build.ps1 -Smoke) para o --smoke-ui da UI e para o fallback
@@ -157,7 +172,7 @@ Write-Host 'SMOKE B3 OK: UOPilotNew.exe --smoke-ui em produção fecha/ignora se
 $layout = Get-Content -LiteralPath $metrics -Raw
 $mainSource = [System.IO.File]::ReadAllText((Join-Path $root 'src\MainForm.cs'),[System.Text.Encoding]::UTF8)
 Remove-Item -LiteralPath $metrics -Force
-if ($layout -notmatch 'DefaultWidth=330' -or $layout -notmatch 'DefaultSize=330x720' -or $layout -notmatch 'MinWidth=320' -or $layout -notmatch 'MaxWidth=None' -or $layout -notmatch 'ActualWidth=320' -or $layout -notmatch 'NavCount=7' -or $layout -notmatch 'NavOrder=General,Heal,Auto Fishing,Trainer,Tools,Debug,Hotkeys' -or $layout -notmatch 'SelectedNav=Auto Fishing' -or $layout -notmatch 'NavigableDestinations=7' -or $layout -notmatch 'VisiblePanelCount=1' -or $layout -notmatch 'VisiblePanel=Auto Fishing' -or $layout -notmatch 'Pages=7' -or $layout -notmatch 'InteractiveClipped=0' -or $layout -notmatch 'PagesWithoutClipping=7' -or $layout -notmatch 'EndReachablePages=7' -or $layout -notmatch 'HorizontalScroll=False' -or $layout -notmatch 'Footer=False' -or $layout -notmatch 'TrainerRunning=False' -or $layout -notmatch 'DpiAwareManifest=True') { throw "Smoke de navegação/Trainer falhou: $layout" }
+if ($layout -notmatch 'DefaultWidth=330' -or $layout -notmatch 'DefaultSize=330x720' -or $layout -notmatch 'MinWidth=320' -or $layout -notmatch 'MaxWidth=None' -or $layout -notmatch 'ActualWidth=320' -or $layout -notmatch 'NavCount=7' -or $layout -notmatch 'NavOrder=General,Heal,Auto Fishing,Trainer,Tools,Hotkeys,Debug' -or $layout -notmatch 'SelectedNav=Auto Fishing' -or $layout -notmatch 'NavigableDestinations=7' -or $layout -notmatch 'VisiblePanelCount=1' -or $layout -notmatch 'VisiblePanel=Auto Fishing' -or $layout -notmatch 'Pages=7' -or $layout -notmatch 'InteractiveClipped=0' -or $layout -notmatch 'PagesWithoutClipping=7' -or $layout -notmatch 'EndReachablePages=7' -or $layout -notmatch 'HorizontalScroll=False' -or $layout -notmatch 'Footer=False' -or $layout -notmatch 'TrainerRunning=False' -or $layout -notmatch 'DpiAwareManifest=True') { throw "Smoke de navegação/Trainer falhou: $layout" }
 if ($layout -notmatch 'ContentWidth=(\d+)' -or [int]$Matches[1] -lt 285) { throw "Smoke encontrou largura de conteúdo abaixo de 285: $layout" }
 if ($mainSource -match 'Teste de Pixel' -or $mainSource -match 'IsPixelOnly') { throw 'Smoke encontrou resíduo de Teste de Pixel.' }
 if ($mainSource -match '(?i)capacity|\bCAP\b') { throw 'Smoke encontrou resíduo de CAP no MainForm.' }

@@ -98,8 +98,8 @@ class MainFormSecuritySmoke {
         CheckBox master=Field<CheckBox>(main,form,"master",hidden);Need(master.GetType().Name=="ClassicToggleButton"&&master.Text=="Start Heal","master Heal atual ausente");CheckBox[] rules=(CheckBox[])main.GetField("active",hidden).GetValue(form);Need(!master.Checked,"Heal deve iniciar off");foreach(CheckBox r in rules)Need(r.Enabled,"controles das regras devem ficar habilitados com master off");
 
         NumericUpDown cycle=Field<NumericUpDown>(main,form,"fishingCycleLimit",hidden);Control fishingStart=Field<Control>(main,form,"fishingStart",hidden);Need(cycle!=null&&fishingStart.Text=="Pescar","Fishing v12 sem CycleLimit/Pescar");Need(!HasText(pages[2],"Testar 1 ciclo")&&!HasText(pages[2],"Iniciar"),"Fishing contém ações legadas");
-        NumericUpDown hold=Field<NumericUpDown>(main,form,"pushLootHold",hidden);TextBox toolsHotkey=Field<TextBox>(main,form,"toolsHotkeyCapture",hidden);Need(hold!=null&&toolsHotkey.Cursor==Cursors.Hand,"Tools sem hold Numeric/hotkey direta");
-        Need(TextCount(pages[4],"Alterar")==0&&TextCount(pages[4],"Limpar")==0&&TextCount(pages[6],"Alterar")==0&&TextCount(pages[6],"Limpar")==0,"Hotkeys ainda possuem botões Alterar/Limpar");TextBox[] captures=(TextBox[])main.GetField("hotkeyCapture",hidden).GetValue(form);foreach(TextBox c in captures)Need(c.Cursor==Cursors.Hand,"campo de hotkey não é clicável");
+        NumericUpDown hold=Field<NumericUpDown>(main,form,"pushLootHold",hidden);TextBox toolsHotkey=Field<TextBox>(main,form,"toolsHotkeyCapture",hidden);Button pushStop=Field<Button>(main,form,"pushLootStop",hidden);Need(hold!=null&&toolsHotkey!=null&&toolsHotkey.Cursor==Cursors.Hand,"Tools sem hold/hotkey direta");Need(pushStop!=null&&pushStop.Text=="Parar","Tools sem Parar (hotkey Push Loot direta)");Need(Field<Button>(main,form,"pushLootRun",hidden)==null||Field<Button>(main,form,"pushLootRun",hidden).Text!="Executar Push Loot","Tools não deveria depender de botão Executar Push Loot (mouse deve ficar na origem)");
+        Need(TextCount(pages[4],"Alterar")==0&&TextCount(pages[4],"Limpar")==0&&TextCount(pages[6],"Alterar")==0&&TextCount(pages[6],"Limpar")==0,"Hotkeys ainda possuem botões Alterar/Limpar");TextBox[] captures=(TextBox[])main.GetField("hotkeyCapture",hidden).GetValue(form);Need(captures[0]==null&&captures[1]!=null&&captures[2]==null,"Hotkeys: deve restar só a edição de Pause (StopAll/PushLoot fora das hotkeys)");Need(captures[1].Cursor==Cursors.Hand,"campo de hotkey Pause não é clicável");
         bool menuFound=false;foreach(Control c in All(form))if(c.GetType().Name=="ClassicMenuButton"){menuFound=true;break;}Need(menuFound&&main.GetField("pinIndicator",hidden)!=null,"menu ⋮ de três pontos ou pin ausente");
 
         // ---- Edition gate UI checks (default FREE) ----
@@ -220,35 +220,36 @@ class MainFormSecuritySmoke {
         Need(gate.GetType().GetProperty("Edition").GetValue(gate,null).ToString()==editionBefore.ToString(),"ReevaluateLicense alterou Edition com provider fake");
         // hotkeys/emergência permanecem livres
         foreach(CheckBox t in general)Need(t.Enabled,"General deve permanecer acessível na versão gratuita");
-        foreach(TextBox c in captures)Need(c.Enabled,"edição de hotkeys deve permanecer acessível na versão gratuita");
+        foreach(TextBox c in captures)if(c!=null)Need(c.Enabled,"edição de hotkeys deve permanecer acessível na versão gratuita");
         // perfil ativo: módulos premium têm starts desabilitados
         main.GetField("profileActive",hidden).SetValue(form,true);
         main.GetMethod("UpdateFishingControls",hidden).Invoke(form,null);main.GetMethod("UpdateTrainerUi",hidden).Invoke(form,null);
         Need(!fishingStart.Enabled,"Pescar deve estar desabilitado na versão gratuita mesmo com perfil ativo");
         Need(!((CheckBox)main.GetField("fishingEnable",hidden).GetValue(form)).Enabled,"Ativar Auto Fishing deve estar desabilitado na versão gratuita");
-        Need(!((CheckBox)main.GetField("slimeEnable",hidden).GetValue(form)).Enabled&&!((CheckBox)main.GetField("monkEnable",hidden).GetValue(form)).Enabled,"Slime/Monk devem estar desabilitados na versão gratuita");
-
+        Need(HasText(pages[3],"Selecionar Battle List"),"Trainer não mostra a UI reativada (Selecionar Battle List)");
+        Console.Error.WriteLine("STEP-1 trainer warning ok");
         // ---- Edition gate runtime checks (start recusado, zero worker) ----
-        master.Checked=true;Application.DoEvents();
+        master.Checked=true;Application.DoEvents();Console.Error.WriteLine("STEP-2 master checked");
         Need(!(bool)main.GetField("masterEnabled",hidden).GetValue(form),"Heal não deve habilitar na versão gratuita");
         Need(!(bool)main.GetField("running",hidden).GetValue(form),"worker Heal não deve rodar na versão gratuita");
         main.GetMethod("StartFishing",hidden).Invoke(form,new object[]{false});
         object fishingController=main.GetField("fishingController",hidden).GetValue(form);
         Need(!(bool)fishingController.GetType().GetProperty("IsRunning").GetValue(fishingController,null),"Fishing worker não deve iniciar na versão gratuita");
-        main.GetMethod("StartSlime",hidden).Invoke(form,new object[]{false});
+        main.GetMethod("StartSlime",hidden).Invoke(form,new object[]{false});Console.Error.WriteLine("STEP-3 startslime");
         object slimeController=main.GetField("slimeController",hidden).GetValue(form);
         Need(!(bool)slimeController.GetType().GetProperty("IsRunning").GetValue(slimeController,null),"Slime worker não deve iniciar na versão gratuita");
-        main.GetMethod("StartMonk",hidden).Invoke(form,null);
+        main.GetMethod("StartMonk",hidden).Invoke(form,null);Console.Error.WriteLine("STEP-4 startmonk");
         object monkController=main.GetField("monkController",hidden).GetValue(form);
         Need(!(bool)monkController.GetType().GetProperty("IsRunning").GetValue(monkController,null),"Monk worker não deve iniciar na versão gratuita");
-        main.GetMethod("StartPushLootFromCursor",hidden).Invoke(form,null);
+        main.GetMethod("StartPushLootFromCursor",hidden).Invoke(form,null);Console.Error.WriteLine("STEP-5 pushloot");
         object pushLootController=main.GetField("pushLootController",hidden).GetValue(form);
         Need(!(bool)pushLootController.GetType().GetProperty("IsRunning").GetValue(pushLootController,null),"Push Loot worker não deve iniciar na versão gratuita");
         Label pushLootStatus=Field<Label>(main,form,"pushLootStatus",hidden);Need(pushLootStatus.Text.IndexOf(EditionGate.BlockMessage,StringComparison.OrdinalIgnoreCase)>=0,"Push Loot deve reportar 'Disponível na versão Premium'");
-        main.GetMethod("GlobalHotkeyTriggered",hidden).Invoke(form,new object[]{GlobalHotkeyAction.PushLoot});Application.DoEvents();
+        main.GetMethod("GlobalHotkeyTriggered",hidden).Invoke(form,new object[]{GlobalHotkeyAction.PushLoot});Application.DoEvents();Console.Error.WriteLine("STEP-6 hotkey pushloot");
         Need(!(bool)pushLootController.GetType().GetProperty("IsRunning").GetValue(pushLootController,null),"Push Loot via hotkey não deve iniciar na versão gratuita");
         object trainerInput=main.GetField("trainerInput",hidden).GetValue(form);
         Need(!(bool)trainerInput.GetType().GetProperty("IsRunning").GetValue(trainerInput,null)&&!(bool)main.GetField("trainerRunning",hidden).GetValue(form),"nenhum worker de Trainer deve iniciar na versão gratuita");
+        Console.Error.WriteLine("STEP-7 trainer input ok");
 
         MethodInfo select=main.GetMethod("SelectContentForSmoke",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);FieldInfo selected=main.GetField("selectedContentIndex",hidden);PropertyInfo activity=nav.GetValue(0).GetType().GetProperty("Activity",BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic);object before=activity.GetValue(nav.GetValue(0),null);select.Invoke(form,new object[]{4});Need((int)selected.GetValue(form)==4,"seleção de página falhou");Need(Object.Equals(before,activity.GetValue(nav.GetValue(0),null)),"seleção de página mudou active");
         form.Size=new Size(320,600);Application.DoEvents();Need(form.Width==320&&form.Height==600,"resize 320 falhou");
@@ -269,22 +270,25 @@ class MainFormSecuritySmoke {
         selectPage.Invoke(form,new object[]{1});Application.DoEvents();
         Need(activateButtons[1]!=null&&!activateButtons[1].Visible,"botão Ativar chave deve sumir na versão Premium");
         Need(master.Enabled,"Heal master deve reabilitar na versão Premium");
-        Need(((CheckBox)main.GetField("slimeEnable",hidden).GetValue(form)).Enabled&&((CheckBox)main.GetField("monkEnable",hidden).GetValue(form)).Enabled,"Slime/Monk devem reabilitar na versão Premium");
+        Need(HasText(pages[3],"Selecionar Battle List"),"Trainer deve continuar mostrando a UI reativada na versão Premium");
         Need(((CheckBox)main.GetField("fishingEnable",hidden).GetValue(form)).Enabled&&fishingStart.Enabled,"Fishing deve reabilitar na versão Premium (perfil ativo)");
         Need(!(bool)navBlocked.GetValue(nav.GetValue(1),null),"nav Heal deve sair do bloqueio na versão Premium");
         master.Checked=true;Application.DoEvents();
         Need((bool)main.GetField("masterEnabled",hidden).GetValue(form),"Heal master deve habilitar na versão Premium");
         Need(!(bool)main.GetField("running",hidden).GetValue(form),"sem geometria/perfil válido, Heal ainda não deve rodar");
-        // ---- Seletor de PERFIL na faixa operacional (ComboBox DropDownList) ----
+        // ---- Seletor de PERFIL no header (ComboBox DropDownList) ----
         ComboBox profileCombo=Field<ComboBox>(main,form,"profileCombo",hidden);
         Need(profileCombo!=null&&profileCombo.DropDownStyle==ComboBoxStyle.DropDownList,"profileCombo ausente ou não é DropDownList");
         Need(profileCombo.Visible&&profileCombo.Height>0,"profileCombo invisível/zero altura");
         ComboBox attachComboField=Field<ComboBox>(main,form,"attachCombo",hidden);
         Need(attachComboField!=null,"attachCombo ausente para comparar a faixa operacional");
-        Point attachBottom=attachComboField.PointToScreen(new Point(0,attachComboField.Height));
+        Point attachTop=attachComboField.PointToScreen(new Point(0,0));
         Point profileTop=profileCombo.PointToScreen(new Point(0,0));
-        Need(profileTop.Y>=attachBottom.Y-2,"profileCombo deveria ficar abaixo do attachCombo na faixa operacional");
+        Need(profileTop.Y<attachTop.Y,"profileCombo deveria ficar no header, acima do attachCombo");
         Settings cfg2=(Settings)main.GetField("cfg",hidden).GetValue(form);Need(cfg2!=null,"cfg ausente para teste de perfil");
+        // Idempotência: o smoke roda contra o cfg persistido em disco (runtime\uopilotnew.xml),
+        // então runs anteriores podem ter salvo perfis de teste. Remove duplicatas antes de adicionar.
+        foreach(string testName in new[]{"PerfilAlpha","PerfilBeta","PerfilGamma","PerfilDelta"})while(cfg2.FindProfile(testName)!=null)cfg2.RemoveProfile(testName);
         Profile alpha=Settings.CreateDefaultProfile("PerfilAlpha"),beta=Settings.CreateDefaultProfile("PerfilBeta");
         alpha.Rules[0].HpThresholdPercent=40;beta.Rules[0].HpThresholdPercent=70;
         cfg2.Profiles.Add(alpha);cfg2.Profiles.Add(beta);
@@ -310,7 +314,6 @@ class MainFormSecuritySmoke {
         // RefreshUi mantém a seleção do combo e o header reflete o perfil atual.
         main.GetMethod("RefreshUi",hidden).Invoke(form,null);Application.DoEvents();
         Need(String.Equals(profileCombo.SelectedItem as string,"PerfilBeta",StringComparison.Ordinal),"RefreshUi perdeu a seleção do profileCombo");
-        Need(String.Equals(((Label)main.GetField("profileInfo",hidden).GetValue(form)).Text,"PerfilBeta",StringComparison.Ordinal),"RefreshUi não refletiu o perfil no header");
         // Troca de perfil não quebra o caminho de attach (recusa HWND zero sem crashar).
         MethodInfo attachMethod=main.GetMethod("Attach",hidden);Need(attachMethod!=null,"Attach ausente");
         bool attachResult=(bool)attachMethod.Invoke(form,new object[]{IntPtr.Zero});

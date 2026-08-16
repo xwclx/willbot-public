@@ -23,5 +23,28 @@ N(sm.Apply(GlobalHotkeyAction.PushLoot,new GlobalHotkeyBinding{Enabled=true,Virt
 N(sm.Apply(GlobalHotkeyAction.PushLoot,new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x7B,Modifiers=GlobalHotkeyModifiers.None},out safetyReason)&&sm.Status(GlobalHotkeyAction.PushLoot)==GlobalHotkeyStatus.Registered,"apply F12 puro recusado");
 N(sm.Apply(GlobalHotkeyAction.PushLoot,new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x78,Modifiers=GlobalHotkeyModifiers.Ctrl},out safetyReason)&&sm.Status(GlobalHotkeyAction.PushLoot)==GlobalHotkeyStatus.Registered,"apply Ctrl+F8 recusado");
 sm.Dispose();
-m.Dispose();Console.WriteLine("GLOBAL HOTKEY MANAGER SMOKE OK");return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}}
+m.Dispose();
+// ---- AimLock: persiste chord, tecla perigosa bloqueada, conflito recusado ----
+GlobalHotkeyManager aim=new GlobalHotkeyManager(new Fake());
+N(aim.LoadBindingWithoutRegister(GlobalHotkeyAction.AimLock,new GlobalHotkeyBinding{Enabled=false,VirtualKey=0x74,Modifiers=GlobalHotkeyModifiers.Ctrl},out e),"AimLock load off falhou");
+N(aim.Binding(GlobalHotkeyAction.AimLock).VirtualKey==0x74&&!aim.Binding(GlobalHotkeyAction.AimLock).Enabled,"AimLock load off perdeu chord");
+N(aim.ReRegisterAll(new IntPtr(6),out e)&&aim.Status(GlobalHotkeyAction.AimLock)==GlobalHotkeyStatus.Disabled,"AimLock disabled registrou");
+N(aim.Apply(GlobalHotkeyAction.AimLock,new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x74,Modifiers=GlobalHotkeyModifiers.Ctrl},out e)&&aim.Status(GlobalHotkeyAction.AimLock)==GlobalHotkeyStatus.Registered,"AimLock Ctrl+F9 não registrou");
+N(aim.Disable(GlobalHotkeyAction.AimLock,out e)&&aim.Binding(GlobalHotkeyAction.AimLock).VirtualKey==0x74,"AimLock disable perdeu chord");
+aim.Dispose();
+Fake conflictPlatform=new Fake();GlobalHotkeyManager conflict=new GlobalHotkeyManager(conflictPlatform);
+N(conflict.ReRegisterAll(new IntPtr(4),out e),e);
+conflictPlatform.FailRegister=conflictPlatform.Calls+1;
+N(!conflict.Apply(GlobalHotkeyAction.AimLock,new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x76,Modifiers=GlobalHotkeyModifiers.Alt},out e)&&e.IndexOf("em uso",StringComparison.OrdinalIgnoreCase)>=0,"AimLock registro conflitante não recusado");
+conflict.Dispose();
+GlobalHotkeyManager validatorConflict=new GlobalHotkeyManager(new Fake());
+validatorConflict.Validator=delegate(GlobalHotkeyAction a,GlobalHotkeyBinding b,out string reason){reason="atalho já usado por Stop All";return false;};
+N(!validatorConflict.Apply(GlobalHotkeyAction.AimLock,new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x77,Modifiers=GlobalHotkeyModifiers.Ctrl},out e)&&e.IndexOf("Stop All",StringComparison.OrdinalIgnoreCase)>=0,"AimLock conflito interno não recusado");
+validatorConflict.Dispose();
+GlobalHotkeyManager aimSafe=new GlobalHotkeyManager(new Fake());
+N(aimSafe.LoadBindingWithoutRegister(GlobalHotkeyAction.AimLock,new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x31,Modifiers=GlobalHotkeyModifiers.None},out e)&&aimSafe.Status(GlobalHotkeyAction.AimLock)==GlobalHotkeyStatus.Blocked,"AimLock load perigoso não marcou Blocked");
+N(!aimSafe.ReRegisterAll(new IntPtr(8),out e)&&aimSafe.TrackedRegistrationCount==0&&aimSafe.Status(GlobalHotkeyAction.AimLock)==GlobalHotkeyStatus.Blocked&&e.IndexOf("sem modificador",StringComparison.OrdinalIgnoreCase)>=0,"AimLock re-register perigoso registrou tecla de digitação");
+N(!aimSafe.Apply(GlobalHotkeyAction.AimLock,new GlobalHotkeyBinding{Enabled=true,VirtualKey=0x31,Modifiers=GlobalHotkeyModifiers.None},out e)&&e.IndexOf("sem modificador",StringComparison.OrdinalIgnoreCase)>=0,"AimLock apply digito puro aceito");
+aimSafe.Dispose();
+Console.WriteLine("GLOBAL HOTKEY MANAGER SMOKE OK");return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}}
 }

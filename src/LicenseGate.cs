@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace UOPilotNew {
     public enum LicenseState { NotConfigured, NotActivated, Active, OfflineGrace, Expired, NetworkFault }
@@ -27,11 +28,15 @@ namespace UOPilotNew {
         readonly IHwidProvider hwidProvider;
         readonly ILicenseStore store;
         readonly Func<DateTime> nowProvider;
+        readonly IFreeRegistrationStore freeStore;
 
         public LicenseGate()
-            : this(new KeyAuthClient(), new DefaultHwidProvider(), new LicenseCache(), delegate { return DateTime.UtcNow; }) { }
+            : this(new KeyAuthClient(), new DefaultHwidProvider(), new LicenseCache(), delegate { return DateTime.UtcNow; }, new FreeRegistrationStore()) { }
 
-        public LicenseGate(ILicenseServer server, IHwidProvider hwidProvider, ILicenseStore store, Func<DateTime> nowProvider) {
+        public LicenseGate(ILicenseServer server, IHwidProvider hwidProvider, ILicenseStore store, Func<DateTime> nowProvider)
+            : this(server, hwidProvider, store, nowProvider, null) { }
+
+        public LicenseGate(ILicenseServer server, IHwidProvider hwidProvider, ILicenseStore store, Func<DateTime> nowProvider, IFreeRegistrationStore freeStore) {
             this.server = server ?? new KeyAuthClient();
             this.hwidProvider = hwidProvider ?? new DefaultHwidProvider();
             this.store = store ?? new LicenseCache();
@@ -40,6 +45,19 @@ namespace UOPilotNew {
             // para que a comparação com a expiração (sempre UTC, unix epoch da
             // KeyAuth) nunca dependa do fuso do sistema operacional.
             this.nowProvider = nowProvider ?? delegate { return DateTime.UtcNow; };
+            // Guarda do cadastro gratuito único por máquina (flag em disco).
+            // null (injeção de teste) desativa a guarda; produção (ctor padrão)
+            // sempre passa a implementação real.
+            this.freeStore = freeStore;
+        }
+
+        bool FreeAlreadyRegistered {
+            get {
+                try { return freeStore != null && freeStore.HasFreeRegistration(); } catch { return false; }
+            }
+        }
+        void MarkFreeRegistered() {
+            try { if (freeStore != null) freeStore.MarkFreeRegistration(); } catch { }
         }
 
         // Normaliza um valor de "agora" para UTC. DateTime compara por Ticks
@@ -240,7 +258,23 @@ namespace UOPilotNew {
                 data.LastContactTicks = now.Ticks;
                 data.SubscriptionName = result.SubscriptionName;
                 data.SubscriptionLevel = result.SubscriptionLevel;
+                // Prioridade Premium: ativar uma chave FREE (tier gratuito) NUNCA
+                // pode substituir uma licença Premium vigente. A chave paga vale
+                // mais; uma chave gratuita só entra quando não há premium ativo.
+                // Chave gratuita também respeita a regra de UMA licença gratuita
+                // por máquina (mesma flag do cadastro de conta free).
+                if (IsFreeTierName(result.SubscriptionName)) {
+                    if (IsAuthenticated && !IsFreeTier) {
+                        message = "Você já possui uma licença Premium ativa. A chave gratuita não pode substituí-la — use a chave premium ou remova a licença atual antes de ativar uma chave gratuita.";
+                        return false;
+                    }
+                    if (FreeAlreadyRegistered) {
+                        message = "Este computador já possui uma licença gratuita — cada máquina pode ter apenas uma";
+                        return false;
+                    }
+                }
                 store.Save(data);
+                if (IsFreeTierName(result.SubscriptionName)) MarkFreeRegistered();
                 State = LicenseState.Active;
                 ExpiryUtc = new DateTime(expiryTicks, DateTimeKind.Utc);
                 message = "Licença ativada com sucesso";
@@ -307,6 +341,22 @@ namespace UOPilotNew {
                 message = "Informe e-mail e senha";
                 return false;
             }
+            // UMA conta gratuita por máquina: a flag é gravada no primeiro
+            // cadastro FREE bem-sucedido e impede reabrir novas contas gratuitas
+            // neste computador (inclusive após logout). Isso protege o pacote de
+            // chaves FREE contra um mesmo cliente criando várias contas.
+            if (FreeAlreadyRegistered) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Este computador já possui uma conta gratuita — cada máquina pode ter apenas uma";
+                return false;
+            }
+            // Prioridade Premium: uma conta gratuita NUNCA substitui uma licença
+            // Premium (chave) ainda ativa — a chave paga vale mais.
+            if (IsAuthenticated && !IsFreeTier) {
+                message = "Você já possui uma licença Premium ativa. A conta gratuita não pode substituí-la — use a conta premium ou remova a licença atual antes de criar uma conta gratuita.";
+                return false;
+            }
             string hwid = hwidProvider.GetHwid();
             foreach (string key in keys) {
                 LicencaResult result = server.Register(email, password, key, hwid);
@@ -343,6 +393,7 @@ namespace UOPilotNew {
                     data.SubscriptionName = result.SubscriptionName;
                     data.SubscriptionLevel = result.SubscriptionLevel;
                     store.Save(data);
+                    MarkFreeRegistered();
                     State = LicenseState.Active;
                     ExpiryUtc = new DateTime(expiryTicks, DateTimeKind.Utc);
                     message = "Conta criada com sucesso";
@@ -500,6 +551,15 @@ namespace UOPilotNew {
                 return false;
             }
             if (result.Success) {
+                // Prioridade Premium: login/cadastro de conta FREE NÃO pode
+                // substituir uma licença Premium (chave) ainda ativa. A chave
+                // paga vale mais; uma conta gratuita só entra quando não há
+                // premium vigente. Login de conta paga/proveniente de premium é
+                // sempre permitido (mantém ou sobe o nível).
+                if (IsFreeTierName(result.SubscriptionName) && IsAuthenticated && !IsFreeTier) {
+                    message = "Você já possui uma licença Premium ativa. A conta gratuita não pode substituí-la — use a conta premium ou remova a licença atual antes de entrar com uma conta gratuita.";
+                    return false;
+                }
                 // Mesmo fail-closed do TryActivate: subscrição PAGA exige expiry
                 // real (ausente/0/muito pequeno recusa). Tier FREE com expiry
                 // ausente/0 vira LIFETIME (sentinel) — nunca concede 1 ano.
@@ -656,6 +716,42 @@ namespace UOPilotNew {
         public bool EnsureActive() {
             Evaluate();
             return IsPremium;
+        }
+    }
+
+    // Marca a criação de UMA conta gratuita por máquina. A flag é persistida em
+    // %AppData%\UOPilotNew\runtime\free-account.flag (fora da pasta do exe), de
+    // modo que atualizações não a apagam. O objetivo é impedir que um mesmo
+    // computador abra várias contas FREE consumindo o pacote de chaves gratuitas.
+    public interface IFreeRegistrationStore {
+        bool HasFreeRegistration();
+        void MarkFreeRegistration();
+    }
+
+    public sealed class FreeRegistrationStore : IFreeRegistrationStore {
+        readonly string path;
+
+        public FreeRegistrationStore() : this(DefaultPath()) { }
+        public FreeRegistrationStore(string path) { this.path = string.IsNullOrEmpty(path) ? DefaultPath() : path; }
+
+        public static string DefaultPath() {
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrEmpty(appData)) appData = AppDomain.CurrentDomain.BaseDirectory;
+            return Path.Combine(appData, "UOPilotNew", "runtime", "free-account.flag");
+        }
+
+        public bool HasFreeRegistration() {
+            try { return File.Exists(path); } catch { return false; }
+        }
+
+        public void MarkFreeRegistration() {
+            try {
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(path, "1");
+            } catch {
+                // Best-effort: falha não derruba o app.
+            }
         }
     }
 }

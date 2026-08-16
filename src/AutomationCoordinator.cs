@@ -2,7 +2,7 @@ using System;
 using System.Threading;
 
 namespace UOPilotNew {
-    public enum AutomationMode { None,Spells,Fishing,Trainer,General,PushLoot }
+    public enum AutomationMode { None,Spells,Fishing,Trainer,General,PushLoot,EatFood,AimLock }
     public delegate bool AutomationStopCallback();
 
     public sealed class AutomationLease : IDisposable {

@@ -18,7 +18,9 @@ namespace UOPilotNew {
     // Em nenhum ponto a senha é logada ou ecoada em mensagens/exceções.
     public sealed class RememberMe {
         public static string DefaultPath() {
-            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "remember.dat");
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrEmpty(appData)) appData = AppDomain.CurrentDomain.BaseDirectory;
+            return Path.Combine(appData, "UOPilotNew", "runtime", "remember.dat");
         }
 
         readonly string path;
@@ -28,6 +30,23 @@ namespace UOPilotNew {
         // Caminho explícito (usado pelos testes para isolar do runtime real).
         public RememberMe(string path) {
             this.path = string.IsNullOrEmpty(path) ? DefaultPath() : path;
+        }
+
+        // Migra o arquivo legado (ao lado do exe) para o novo local, uma única
+        // vez — preserva o "lembrar e-mail/senha" de clientes já ativos.
+        public void MigrateLegacyFile() {
+            try {
+                if (!File.Exists(path)) {
+                    string legacy = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "remember.dat");
+                    if (File.Exists(legacy)) {
+                        string dir = Path.GetDirectoryName(path);
+                        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                        File.Copy(legacy, path, false);
+                    }
+                }
+            } catch {
+                // Best-effort: falha não derruba o app.
+            }
         }
 
         // Salva e-mail (base64) e senha cifrada por DPAPI. Retorna false (sem

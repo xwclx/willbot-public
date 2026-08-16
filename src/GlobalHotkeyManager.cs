@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace UOPilotNew {
-    public enum GlobalHotkeyAction { StopAll,PauseExceptHeal,PushLoot }
+    public enum GlobalHotkeyAction { StopAll,PauseExceptHeal,PushLoot,AimLock }
     public enum GlobalHotkeyStatus { Registered,Disabled,Conflict,InternalConflict,Blocked,Fault }
     public delegate bool GlobalHotkeyBindingValidator(GlobalHotkeyAction action,GlobalHotkeyBinding binding,out string error);
     public interface IGlobalHotkeyPlatform {bool Register(IntPtr hwnd,int id,int modifiers,int key);bool Unregister(IntPtr hwnd,int id);int LastError{get;}}
@@ -18,7 +18,7 @@ namespace UOPilotNew {
     public sealed class GlobalHotkeyManager:IDisposable {
         sealed class Registration {public IntPtr Handle;public int Id;public Registration(IntPtr h,int id){Handle=h;Id=id;}}
         sealed class Entry {public GlobalHotkeyBinding Binding=new GlobalHotkeyBinding();public GlobalHotkeyBinding PendingRollback;public GlobalHotkeyStatus Status=GlobalHotkeyStatus.Disabled;public Registration Active;public bool Latched;public readonly List<Registration> Extras=new List<Registration>();}
-        static readonly GlobalHotkeyAction[] Actions={GlobalHotkeyAction.StopAll,GlobalHotkeyAction.PauseExceptHeal,GlobalHotkeyAction.PushLoot};
+        static readonly GlobalHotkeyAction[] Actions={GlobalHotkeyAction.StopAll,GlobalHotkeyAction.PauseExceptHeal,GlobalHotkeyAction.PushLoot,GlobalHotkeyAction.AimLock};
         readonly IGlobalHotkeyPlatform platform;readonly Dictionary<GlobalHotkeyAction,Entry> entries=new Dictionary<GlobalHotkeyAction,Entry>();IntPtr hwnd;int nextId=9100;bool disposed,cleanupBlocked;GlobalHotkeyBindingValidator validator;
         public event Action<GlobalHotkeyAction> Triggered;public Func<GlobalHotkeyAction,bool> TriggerFilter{get;set;}
         public GlobalHotkeyManager():this(new NativeGlobalHotkeyPlatform()){}
@@ -92,7 +92,7 @@ namespace UOPilotNew {
         public bool TryGetAction(int id,out GlobalHotkeyAction action){foreach(KeyValuePair<GlobalHotkeyAction,Entry> p in entries)if(p.Value.Active!=null&&p.Value.Active.Id==id){action=p.Key;return true;}action=GlobalHotkeyAction.StopAll;return false;}
         public bool HandleAction(GlobalHotkeyAction action){if(!entries.ContainsKey(action))return false;Raise(action);return true;}
         public bool HandleHotkey(int id){GlobalHotkeyAction action;if(!TryGetAction(id,out action))return false;return HandleAction(action);}
-        public bool ObserveKey(int vk,bool up,GlobalHotkeyModifiers physicalModifiers,bool injected){if(injected)return false;bool fired=false;foreach(KeyValuePair<GlobalHotkeyAction,Entry> p in entries){Entry e=p.Value;if(!e.Binding.Enabled||e.Active!=null||e.Status==GlobalHotkeyStatus.Conflict||e.Status==GlobalHotkeyStatus.InternalConflict||e.Status==GlobalHotkeyStatus.Blocked)continue;if(vk!=e.Binding.VirtualKey)continue;if(up){e.Latched=false;continue;}if(e.Latched||physicalModifiers!=e.Binding.Modifiers)continue;e.Latched=true;Raise(p.Key);fired=true;}return fired;}
+        public bool ObserveKey(int vk,bool up,GlobalHotkeyModifiers physicalModifiers,bool injected){if(injected)return false;bool fired=false;foreach(KeyValuePair<GlobalHotkeyAction,Entry> p in entries){Entry e=p.Value;bool stopAll=p.Key==GlobalHotkeyAction.StopAll;if(!e.Binding.Enabled||e.Active!=null||e.Status==GlobalHotkeyStatus.Blocked||(!stopAll&&e.Status==GlobalHotkeyStatus.Conflict)||e.Status==GlobalHotkeyStatus.InternalConflict)continue;if(vk!=e.Binding.VirtualKey)continue;if(up){e.Latched=false;continue;}if(e.Latched||physicalModifiers!=e.Binding.Modifiers)continue;e.Latched=true;Raise(p.Key);fired=true;}return fired;}
         void Raise(GlobalHotkeyAction action){Func<GlobalHotkeyAction,bool> filter=TriggerFilter;if(filter!=null&&!filter(action))return;Action<GlobalHotkeyAction> h=Triggered;if(h!=null)try{h(action);}catch{}}
         static bool Same(GlobalHotkeyBinding a,GlobalHotkeyBinding b){return a.Enabled==b.Enabled&&a.VirtualKey==b.VirtualKey&&a.Modifiers==b.Modifiers;}
         public static string Format(GlobalHotkeyBinding b){if(b==null||b.VirtualKey==0)return "Sem hotkey";string s="";if((b.Modifiers&GlobalHotkeyModifiers.Ctrl)!=0)s+="Ctrl+";if((b.Modifiers&GlobalHotkeyModifiers.Alt)!=0)s+="Alt+";if((b.Modifiers&GlobalHotkeyModifiers.Shift)!=0)s+="Shift+";if((b.Modifiers&GlobalHotkeyModifiers.Win)!=0)s+="Win+";string key=GeneralController.KeyNameFor(b.VirtualKey);if(key.Length==0)key="VK "+b.VirtualKey;return s+key;}

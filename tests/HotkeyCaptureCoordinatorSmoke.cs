@@ -11,5 +11,18 @@ N(rejects==2&&!c.IsCapturing,"letra pura local nao rejeitada");
 N(commits==2,"rejeicao de digitacao gerou commit");
 c.Begin(GlobalHotkeyAction.PushLoot,HotkeyCaptureOrigin.Tools);c.HandlePhysicalKey(0x11,false,false);c.HandlePhysicalKey(0x31,false,false);c.HandlePhysicalKey(0x31,true,false);c.HandlePhysicalKey(0x11,true,false);
 N(commits==3&&got.VirtualKey==0x31&&got.Modifiers==GlobalHotkeyModifiers.Ctrl,"Ctrl+1 nao capturado");
+// ---- AimLock: captura física/local, Escape, modifier-only ----
+c.Begin(GlobalHotkeyAction.AimLock,HotkeyCaptureOrigin.Tools);
+c.HandlePhysicalKey(0x11,false,false);c.HandlePhysicalKey(0x74,false,false);c.HandlePhysicalKey(0x74,true,false);c.HandlePhysicalKey(0x11,true,false);
+N(commits==4&&got.VirtualKey==0x74&&got.Modifiers==GlobalHotkeyModifiers.Ctrl,"AimLock Ctrl+F9 nao capturado");
+c.Begin(GlobalHotkeyAction.AimLock,HotkeyCaptureOrigin.Tools);
+c.HandleLocalChord(0x74,GlobalHotkeyModifiers.Alt);
+N(commits==5&&got.VirtualKey==0x74&&got.Modifiers==GlobalHotkeyModifiers.Alt,"AimLock local Alt+F9 nao capturado");
+c.Begin(GlobalHotkeyAction.AimLock,HotkeyCaptureOrigin.Tools);
+c.HandlePhysicalKey(0x10,false,false);c.HandlePhysicalKey(0x10,true,false);
+N(c.IsCapturing,"AimLock modifier-only encerrou");
+c.HandlePhysicalKey(0x1B,true,false); // libera Escape residual de testes anteriores
+c.HandlePhysicalKey(0x1B,false,false);
+N(!c.IsCapturing&&commits==5,"AimLock Escape nao cancelou");
 c.Dispose();Console.WriteLine("HOTKEY CAPTURE COORDINATOR SMOKE OK");return 0;}catch(Exception e){Console.Error.WriteLine(e);return 1;}}
 }

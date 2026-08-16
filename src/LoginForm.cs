@@ -262,8 +262,10 @@ namespace UOPilotNew {
         void LoadRememberedCredentials() {
             if (rememberCheckBox == null || loginEmailBox == null || loginPasswordBox == null) return;
             try {
+                RememberMe rememberMe = new RememberMe();
+                rememberMe.MigrateLegacyFile();
                 string email, password;
-                if (new RememberMe().Load(out email, out password)) {
+                if (rememberMe.Load(out email, out password)) {
                     loginEmailBox.Text = email;
                     loginPasswordBox.Text = password;
                     rememberCheckBox.Checked = true;
@@ -290,6 +292,7 @@ namespace UOPilotNew {
                 SetStatus("Informe e-mail e senha", Color.FromArgb(255, 138, 132));
                 return;
             }
+            if (!ConfirmOverwriteActive()) return;
             RunAuth(false, email, password, "Verificando credenciais...");
         }
 
@@ -302,7 +305,21 @@ namespace UOPilotNew {
                 SetStatus("Informe e-mail e senha", Color.FromArgb(255, 138, 132));
                 return;
             }
+            if (!ConfirmOverwriteActive()) return;
             RunAuth(true, email, password, "Criando conta...");
+        }
+
+        // Login/cadastro gravam um novo cache e substituem a licença atual
+        // (inclusive uma chave Premium ainda ativa). Avisa antes para o cliente
+        // não perder a ativação anterior por engano — ela segue válida no
+        // servidor, mas sai do cache local. No login obrigatório o gate já não
+        // está autenticado, então o aviso só aparece quando há licença ativa.
+        bool ConfirmOverwriteActive() {
+            if (!gate.IsAuthenticated) return true;
+            return MessageBox.Show(this,
+                "Já existe uma licença ativa neste computador.\n\nEntrar com uma conta SUBSTITUI a licença atual.\n" +
+                "A licença anterior continua válida no servidor, mas sairá do cache local.\n\nDeseja continuar?",
+                "Substituir licença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
         // Link "Esqueci minha senha" da aba Entrar: pede o e-mail (dialog simples)

@@ -39,11 +39,35 @@ namespace UOPilotNew {
     public sealed class LicenseCache : ILicenseStore {
         readonly string path;
 
-        public LicenseCache() : this(DefaultPath()) { }
+        public LicenseCache() : this(DefaultPath()) { MigrateLegacyCache(); }
         public LicenseCache(string path) { this.path = path; }
 
+        // Cache do usuário em %AppData%\UOPilotNew\runtime\license.json (fora
+        // da pasta do programa): uma atualização que substitua a pasta do exe
+        // nunca apaga a ativação. Fallback para a pasta do exe quando o AppData
+        // estiver indisponível (ex.: serviços/contas restritas).
         public static string DefaultPath() {
-            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "license.json");
+            string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrEmpty(appData)) appData = AppDomain.CurrentDomain.BaseDirectory;
+            return Path.Combine(appData, "UOPilotNew", "runtime", "license.json");
+        }
+
+        // Versões antigas gravavam o cache ao lado do exe
+        // (AppDomain.BaseDirectory\runtime\license.json); uma atualização que
+        // substituísse a pasta apagava a ativação. Migra o cache legado para o
+        // novo local uma única vez, preservando a licença dos clientes.
+        static readonly string LegacyCachePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "runtime", "license.json");
+        static void MigrateLegacyCache() {
+            try {
+                string target = DefaultPath();
+                if (!File.Exists(LegacyCachePath) || File.Exists(target)) return;
+                string dir = Path.GetDirectoryName(target);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                File.Copy(LegacyCachePath, target, false);
+            } catch {
+                // Migração é best-effort: falha não derruba o app; a ativação
+                // será pedida de novo apenas se o cache realmente não existir.
+            }
         }
 
         public LicenseCacheData Load() {

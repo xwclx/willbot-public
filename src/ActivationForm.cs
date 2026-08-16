@@ -119,6 +119,15 @@ namespace UOPilotNew {
                 SetStatus("Informe a chave de assinatura", Color.FromArgb(255, 138, 132));
                 return;
             }
+            // Substituição: ativar uma chave nova sobrescreve a licença atual no
+            // cache (inclusive uma conta Free ainda válida). Avisa antes — a
+            // ativação antiga fica preservada no servidor, mas não localmente.
+            if (gate.IsAuthenticated && MessageBox.Show(this,
+                "Já existe uma licença ativa neste computador.\n\nAtivar uma nova chave SUBSTITUI a licença atual.\n" +
+                "A licença anterior continua válida no servidor, mas sairá do cache local.\n\nDeseja continuar?",
+                "Substituir licença", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) {
+                return;
+            }
             busy = true;
             activateButton.Enabled = false;
             cancelButton.Enabled = false;

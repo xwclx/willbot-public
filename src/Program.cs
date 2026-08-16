@@ -24,10 +24,20 @@ namespace UOPilotNew {
             bool smoke = args != null && args.Length > 0 && args[0] == "--smoke-ui";
             MainForm form = smoke ? new MainForm(new SmokeHotkeyPlatform(), true) : new MainForm();
             if (smoke) {
-                form.TopMost = true;
+                // Janela invisível durante os testes: não aparece na tela nem na
+                // barra de tarefas (não atrapalha o usuário). Usamos Opacity=0 +
+                // posição fora do desktop em vez de Minimized porque o
+                // DrawToBitmap das capturas exige o layout renderizado.
+                form.Opacity = 0;
+                form.ShowInTaskbar = false;
+                form.Location = new Point(-32000, -32000);
                 form.Shown += delegate {
                     form.BeginInvoke(new Action(delegate {
                         try {
+                            // Aguarda a estabilização do layout (as páginas são
+                            // construídas de forma pesada; sem essa espera o
+                            // ScrollPageToEndForSmoke falha de forma intermitente).
+                            for (int settle = 0; settle < 20; settle++) { Application.DoEvents(); System.Threading.Thread.Sleep(15); }
                             form.Size = new Size(320, 560);
                             form.Refresh();
                             Application.DoEvents();
@@ -35,7 +45,7 @@ namespace UOPilotNew {
                             if (args.Length > 2) {
                                 string directory = System.IO.Path.GetDirectoryName(args[2]);
                                 string name = System.IO.Path.GetFileNameWithoutExtension(args[2]);
-                                string[] pages = { "general", "heal", "fishing", "trainer", "tools", "debug", "hotkeys" };
+                                string[] pages = { "general", "heal", "fishing", "trainer", "tools", "hotkeys", "debug" };
                                 form.Size = new Size(330, 720);
                                 for (int i = 0; i < 7; i++) { form.ScrollPageTopForSmoke(i); form.Refresh(); Application.DoEvents(); Capture(form, System.IO.Path.Combine(directory, name + "-330-" + pages[i] + ".png")); }
                                 form.Size = new Size(600, 720);

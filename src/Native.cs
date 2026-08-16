@@ -7,6 +7,10 @@ namespace UOPilotNew {
     static class Native {
         public const int WM_HOTKEY = 0x0312, MOD_NOREPEAT = 0x4000, VK_F12 = 0x7B, VK_LBUTTON=0x01, VK_RBUTTON=0x02;
         public const int WH_KEYBOARD_LL = 13, LLKHF_INJECTED=0x10;
+        public const int WH_MOUSE_LL = 14;
+        public const uint WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202;
+        public const uint WM_RBUTTONDOWN = 0x0204, WM_RBUTTONUP = 0x0205;
+        public const uint LLMHF_INJECTED = 0x00000001;
         public const uint SW_RESTORE = 9, INPUT_MOUSE = 0, INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2;
         public const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
         public const uint MOUSEEVENTF_MOVE=0x0001,MOUSEEVENTF_LEFTDOWN=0x0002,MOUSEEVENTF_LEFTUP=0x0004,MOUSEEVENTF_RIGHTDOWN=0x0008,MOUSEEVENTF_RIGHTUP=0x0010,MOUSEEVENTF_VIRTUALDESK=0x4000,MOUSEEVENTF_ABSOLUTE=0x8000;
@@ -29,7 +33,9 @@ namespace UOPilotNew {
         public delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
         [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc callback, IntPtr extra);
         public delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+        public delegate IntPtr LowLevelMouseProc(int nCode, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll", SetLastError=true)] public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+        [DllImport("user32.dll", SetLastError=true)] public static extern IntPtr SetWindowsHookEx(int idHook, LowLevelMouseProc lpfn, IntPtr hMod, uint dwThreadId);
         [DllImport("user32.dll", SetLastError=true)] public static extern bool UnhookWindowsHookEx(IntPtr hhk);
         [DllImport("user32.dll")] public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string lpModuleName);
@@ -41,6 +47,7 @@ namespace UOPilotNew {
         [StructLayout(LayoutKind.Sequential)] public struct KEYBDINPUT { public ushort wVk, wScan; public uint dwFlags, time; public IntPtr dwExtraInfo; }
         [StructLayout(LayoutKind.Sequential)] public struct HARDWAREINPUT { public uint uMsg; public ushort wParamL,wParamH; }
         [StructLayout(LayoutKind.Sequential)] public struct KBDLLHOOKSTRUCT { public uint vkCode; public uint scanCode; public uint flags; public uint time; public IntPtr dwExtraInfo; }
+        [StructLayout(LayoutKind.Sequential)] public struct MSLLHOOKSTRUCT { public POINT pt; public uint mouseData; public uint flags; public uint time; public IntPtr dwExtraInfo; }
         [DllImport("user32.dll",EntryPoint="SendInput",SetLastError=true)] static extern uint SendInputNative(uint count, INPUT[] input, int size);
         static readonly object sendInputGate=new object();static bool nativeMouseHeld;
         // Compatibility entry point used by the UI. It intentionally breaks

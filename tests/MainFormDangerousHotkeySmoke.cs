@@ -49,6 +49,10 @@ class MainFormDangerousHotkeySmoke {
             object[] stopArgs=new object[]{stop,Make(ghbType,modsType,0x7B,"None"),null};
             Need((bool)applyManager.Invoke(manager,stopArgs),"StopAll F12 puro recusado pelo Apply");
             Need(HasPureKey(platform.Chords,0x7B),"StopAll F12 puro nao registrado (F-keys sem modificador seguem ok)");
+            // Hermeticidade: independente do config real carregado na máquina,
+            // garantir Push Loot sem registro antes de validar a carga legada.
+            object[] disableArgs=new object[]{push,null};
+            Need((bool)manager.GetType().GetMethod("Disable").Invoke(manager,disableArgs),"PushLoot nao pode ser desativado para o teste");
             // Configuração legada perigosa: Push Loot = tecla "1" (VK 0x31) sem modificador.
             object dangerous=Make(ghbType,modsType,0x31,"None");
             object[] loadArgs=new object[]{push,dangerous,null};
@@ -73,6 +77,28 @@ class MainFormDangerousHotkeySmoke {
             Need(((string)vBad[2]).IndexOf("sem modificador",StringComparison.OrdinalIgnoreCase)>=0,"mensagem de bloqueio ausente no validate");
             object[] vGood=new object[]{push,ctrlBinding,null};
             Need((bool)validate.Invoke(form,vGood),"validate do Ctrl+1 foi recusado");
+            // Trava Mira (AimLock) perigosa: tecla de digitação sem modificador
+            // bloqueada no load/apply/validate; Ctrl+F9 ok.
+            object aim=Enum.Parse(actionType,"AimLock");
+            Need((bool)manager.GetType().GetMethod("Disable").Invoke(manager,new object[]{aim,null}),"AimLock nao pode ser desativado para o teste");
+            object aimDangerous=Make(ghbType,modsType,0x31,"None");
+            object[] aimLoadArgs=new object[]{aim,aimDangerous,null};
+            Need((bool)loadOne.Invoke(manager,aimLoadArgs),"load do binding AimLock perigoso falhou");
+            revalidate.Invoke(form,null);
+            Need(status.Invoke(manager,new object[]{aim}).ToString()==blocked.ToString(),"AimLock perigoso nao marcado como bloqueado");
+            Need(!HasPureKey(platform.Chords,0x31),"AimLock registrou a tecla de digitacao '1' no sistema");
+            int aimChordBefore=platform.Chords.Count;
+            object[] aimBadApply=new object[]{aim,aimDangerous,null};
+            Need(!(bool)apply.Invoke(form,aimBadApply),"apply do digito puro AimLock foi aceito");
+            Need(((string)aimBadApply[2]).IndexOf("sem modificador",StringComparison.OrdinalIgnoreCase)>=0,"mensagem de bloqueio AimLock ausente no apply");
+            Need(platform.Chords.Count==aimChordBefore,"apply AimLock perigoso registrou tecla");
+            object[] aimVBad=new object[]{aim,aimDangerous,null};
+            Need(!(bool)validate.Invoke(form,aimVBad),"validate do digito puro AimLock foi aceito");
+            Need(((string)aimVBad[2]).IndexOf("sem modificador",StringComparison.OrdinalIgnoreCase)>=0,"mensagem de bloqueio AimLock ausente no validate");
+            object aimGood=Make(ghbType,modsType,0x74,"Ctrl");
+            object[] aimGoodArgs=new object[]{aim,aimGood,null};
+            Need((bool)apply.Invoke(form,aimGoodArgs),"Ctrl+F9 AimLock recusado no apply");
+            Need(status.Invoke(manager,new object[]{aim}).ToString()=="Registered","AimLock Ctrl+F9 nao registrou no runtime");
             Console.WriteLine("MAINFORM DANGEROUS HOTKEY SMOKE OK: VK49/None bloqueado em load/apply/validate, Ctrl+1 ok, F12 puro preservado, sistema nao roubado.");return 0;
         }catch(Exception ex){Console.Error.WriteLine("MAINFORM DANGEROUS HOTKEY FAIL: "+ex);return 1;}finally{if(form!=null)form.Dispose();}
     }

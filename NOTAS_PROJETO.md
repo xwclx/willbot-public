@@ -190,6 +190,8 @@ O aceite exige build sem warnings e todos os smokes verdes.
 
 - `STOP ALL` (default `F12` puro) interrompe Heal e o `barRefreshTimer`, para Fishing, Slime, Monk, Trainer, General e Push Loot, fecha overlays e incrementa a geracao para invalidar callbacks.
 - Limpa o plano de retomada do supervisor; nenhuma troca ou reconciliacao de target reinicia automaticamente um modulo parado pelo comando.
+- Na faixa operacional o botao `STOP ALL` e um retangulo compacto na linha do HP (direita), em vez de uma coluna vertical ao lado da Vida/Mana.
+- Para a hotkey `F12`, o hook observador tambem dispara `StopAll` mesmo quando o `RegisterHotKey` reporta `Conflict` — garantindo que a parada de emergencia continue funcionando quando outra aplicacao segura a mesma tecla.
 
 ### Push Loot
 
@@ -197,7 +199,8 @@ O aceite exige build sem warnings e todos os smokes verdes.
 - `Enabled` e persistido no schema v12 e possui default seguro `false`.
 - O checkbox apenas arma ou desarma Push Loot; a execucao ocorre somente pela hotkey e somente quando habilitado.
 - Hold configuravel em `100..2000 ms` (default `250`), persistido por perfil e normalizado fora do intervalo antes da execucao.
-- A hotkey de Push Loot e editavel em Tools e Hotkeys; as duas superficies usam o mesmo binding compartilhado e transacional.
+- A hotkey de Push Loot e editavel em Tools (campo direto), usando o mesmo binding compartilhado e transacional do `GlobalHotkeyManager`.
+- Nao existe botao `Executar Push Loot`: o disparo deve ser pela hotkey, pois o cursor precisa permanecer na origem (clicar no botao moveria o mouse para fora do cliente).
 - Operacao one-shot: origem na posicao fisica atual do cursor, obrigatoriamente dentro do cliente anexado.
 - Destino configurado, normalizado e persistido por perfil.
 - Sequencia segura `DOWN -> hold -> movimento -> UP confirmado -> retorno a origem`; o cursor so retorna depois de `UP` confirmado.
