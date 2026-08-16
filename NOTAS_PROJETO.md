@@ -39,8 +39,24 @@ O aceite exige build sem warnings e todos os smokes verdes.
 ### Setup git
 
 - Git instalado via winget: `Git.Git 2.55.0.3`.
-- Repositorio iniciado em `main` com 3 commits (base v1.0, `.gitignore`, remocao de `Native.dll` orfao).
-- `.gitignore` cobre `build/`, `runtime/`, `assets/qa-*` e binarios `*.exe`/`*.dll`.
+- Repositorio no GitHub (privado): **`https://github.com/xwclx/willbot`**, branch `main`, usuario `xwclx`.
+- Credencial: **Git Credential Manager** (`git config --global credential.helper manager`) — a janela de login do GitHub abre sozinha na primeira operacao (usuario + senha, sem token manual).
+- `.gitignore` cobre `build/`, `runtime/`, `assets/qa-*`, `assets/keyauth.config.txt`, `src/LicenseConfig.g.cs` e binarios `*.exe`/`*.dll`.
+
+#### Sincronizacao dia a dia (script de duplo clique)
+
+- **`sync.bat`** (rodar no PC principal apos cada mudanca): `git add -A` + commit com descricao curta + `git push origin main`.
+- **`pull.bat`** (rodar no NOTEBOOK antes de trabalhar): `git pull origin main`.
+- Alternativa manual: `git add -A; git commit -m "descricao"; git push` no PC e `git pull` no notebook.
+
+#### Configuracao inicial em outra maquina (notebook)
+
+1. Instalar Git (`winget install Git.Git`) e o opencode.
+2. `git clone https://github.com/xwclx/willbot.git` e `cd willbot`.
+3. `powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1` para compilar.
+4. Na primeira operacao git, a janela de login do GitHub pede usuario (`xwclx`) + senha.
+5. **Licenca por maquina (HWID)**: no notebook, ativar Premium de novo com a chave KeyAuth/email; `runtime/` (ativacao local) nao vai pro GitHub.
+6. Compilar o projeto com `build.ps1` e validar com `smoke.ps1`.
 
 ## Integracao KeyAuth (v16)
 
