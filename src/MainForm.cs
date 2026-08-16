@@ -254,7 +254,7 @@ namespace UOPilotNew {
         readonly AutoFishingController fishingController=new AutoFishingController(); readonly TrainerInputController trainerInput=new TrainerInputController(); readonly PushLootController pushLootController=new PushLootController(); readonly SlimeTrainerController slimeController=new SlimeTrainerController(); readonly MonkTrainerController monkController=new MonkTrainerController(); readonly GeneralController generalController=new GeneralController(); readonly EatFoodController eatFoodController=new EatFoodController(); readonly AlarmController alarmController=new AlarmController(); readonly AlarmController alarm2Controller=new AlarmController(); readonly BattleListDetector battleListDetector=new BattleListDetector();
         ClientSelectionOverlay activeOverlay; PointSelectionOverlay activePointOverlay; int tickBusy; TextBox debug;
         Label profileInfo,pinIndicator,status=null,f12Help=null,hpInfo,mpInfo,hpState,mpState,fishingHotkeyHelp,trainerHotkeyHelp,fishingStatus,battleRegionState,slimeMotherState,slimeAttackState,slimeStatus,monkStatus,monkCalibrationState,ammoSourceState,ammoDestinationState,ammoStatus,pushLootDestinationState,pushLootStatus,pushLootHotkey,generalStatus,healStatus,eatFoodStatus,eatFoodPointState,alarmStatus,alarmRegionState,alarm2Status,alarm2WindowState,alarm2RegionState;
-        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled,eatFoodEnable,alarmEnable,alarm2Enable,alarmLogout,alarm2Logout; ComboBox attachCombo,slimeButton,profileCombo;         Button profileDelete,stopAllNow,eatFoodStart,alarmSelectRegion,alarm2SelectWindow,alarm2SelectRegion,alarm2Capture; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow,eatFoodInterval,alarmSensitivity,alarmCooldown,alarm2Sensitivity,alarm2Cooldown; TextBox monkTargetName; TableLayoutPanel ruleGrid;
+        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled,eatFoodEnable,alarmEnable,alarm2Enable,alarmLogout,alarm2Logout; ComboBox attachCombo,slimeButton,profileCombo;         Button profileDelete,stopAllNow,eatFoodStart,alarmSelectRegion,alarm2SelectWindow,alarm2SelectRegion; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow,eatFoodInterval,alarmSensitivity,alarmCooldown,alarm2Sensitivity,alarm2Cooldown; TextBox monkTargetName; TableLayoutPanel ruleGrid;
         CheckBox[] active=new CheckBox[3]; TextBox[] keys=new TextBox[3]; ComboBox[] manaMode=new ComboBox[3]; NumericUpDown[] threshold=new NumericUpDown[3],minimumMana=new NumericUpDown[3],cooldown=new NumericUpDown[3]; Label[] last=new Label[3];
         string[] lastRuleReason=new string[3];long[] lastRuleLogTicks=new long[3],sendFailureBackoffUntil=new long[3];
         CheckBox[] generalEnable=new CheckBox[4]; ComboBox[] generalKey=new ComboBox[4]; NumericUpDown[] generalInterval=new NumericUpDown[4]; ToolTip generalTooltip;
@@ -1316,7 +1316,7 @@ namespace UOPilotNew {
         }
         void SelectEatFoodPoint(){
             if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SelectionBlockedStatus(eatFoodStatus);return;}
-            StopEatFood("seleção de food");;StopAlarm("seleção de food");
+            StopEatFood("seleção de pixel");
             Rectangle client;if(!TrainerClient(out client)){eatFoodStatus.Text="Status: cliente inválido — zero input";return;}
             long expected=Interlocked.Read(ref generation);
             Log("Eat Food: clique no slot da food; Esc/F12 cancela.");
@@ -1524,7 +1524,7 @@ namespace UOPilotNew {
         }
         void SelectAlarmRegion(){
             if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SelectionBlockedStatus(alarmStatus);return;}
-            StopAlarm("seleção de região");StopEatFood("seleção de região");;
+            StopAlarm("seleção de região");
             Rectangle client;if(!TrainerClient(out client)){alarmStatus.Text="Status: cliente inválido — zero input";return;}
             long expected=Interlocked.Read(ref generation);
             Log("Alarme (battle): arraste a box da área do battle vazia; se aparecer alguém, apita. Esc/F12 cancela.");
