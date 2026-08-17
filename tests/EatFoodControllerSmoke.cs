@@ -78,7 +78,7 @@ class EatFoodControllerSmoke {
             Need(!c.Start(Req(IntPtr.Zero, 42, 2, Food(), 300, delegate { return 2; }, null), out error), "hwnd nulo aceito");
             Need(!c.Start(Req(new IntPtr(7), 0, 2, Food(), 300, delegate { return 2; }, null), out error), "pid nulo aceito");
             Need(!c.Start(Req(2, null, 300, delegate { return 2; }, null), out error), "ponto da food ausente aceito");
-            Need(!c.Start(Req(2, Food(), 100, delegate { return 2; }, null), out error), "intervalo fora do clamp aceito");
+            Need(!c.Start(Req(2, Food(), 0, delegate { return 2; }, null), out error), "intervalo fora do clamp aceito");
             Need(badD.RightDowns == 0 && badD.RightUps == 0, "input ocorreu com requisição inválida");
         }
         // Geração mudou: para após o 1º clique sem novos inputs.

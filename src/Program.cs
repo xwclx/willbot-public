@@ -16,6 +16,11 @@ namespace UOPilotNew {
         static void Main(string[] args) {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            // Precisão do timer: permite que os intervalos (ex.: Push Loot,
+            // General, Eat Food) respeitem o ms que o usuário configura, mesmo
+            // valores baixos (1-30 ms). Sem isso o Sleep fica preso em ~15,6 ms.
+            TimerPrecision.Enable();
+            Application.ApplicationExit += delegate { TimerPrecision.Disable(); };
 #if SMOKE
             // Build de teste (build.ps1 -Smoke / build-smoke.ps1): honra
             // --smoke-ui para abrir a UI sem login obrigatório e capturar as

@@ -261,4 +261,32 @@ namespace UOPilotNew {
             Unhook();
         }
     }
+
+    // Precisão do timer (winmm). O Windows, por padrão, tem resolução de
+    // timer de ~15,6 ms. Por isso Thread.Sleep(n)/WaitOne(n) com n pequeno
+    // (ex.: 1-30 ms) não respeitam o valor configurado. timeBeginPeriod(1)
+    // aumenta a resolução do timer do sistema para 1 ms, fazendo o Sleep
+    // respeitar o ms que o usuário configurou (ex.: Push Loot/General/Eat
+    // Food). timeEndPeriod(1) restaura ao fechar. Usa contagem de referências
+    // para ativar/desativar de forma segura mesmo com múltiplas chamadas.
+    static class TimerPrecision {
+        [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint uMilliseconds);
+        [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint uMilliseconds);
+        static readonly object gate = new object();
+        static int depth;
+
+        public static void Enable() {
+            lock (gate) {
+                if (depth == 0) timeBeginPeriod(1);
+                depth++;
+            }
+        }
+        public static void Disable() {
+            lock (gate) {
+                if (depth <= 0) return;
+                depth--;
+                if (depth == 0) timeEndPeriod(1);
+            }
+        }
+    }
 }

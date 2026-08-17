@@ -102,7 +102,7 @@ namespace UOPilotNew {
         public void Normalize(){
             if(PushLoot==null)PushLoot=new PushLootSettings();PushLoot.Normalize();
             if(EatFoodPoint==null)EatFoodPoint=new NormalizedClientPoint();EatFoodPoint.Normalize();
-            if(EatFoodIntervalMs<300)EatFoodIntervalMs=300;if(EatFoodIntervalMs>30000)EatFoodIntervalMs=30000;
+            if(EatFoodIntervalMs<1)EatFoodIntervalMs=1;if(EatFoodIntervalMs>30000)EatFoodIntervalMs=30000;
             EatFoodUseVision=false;if(EatFoodSearchRegion==null)EatFoodSearchRegion=new NormalizedClientRectangle();EatFoodSearchRegion.Normalize();EatFoodSearchRegion.Set=false;
             EatFoodTemplates=new List<FoodCalibration>();
             if(AlarmRegion==null)AlarmRegion=new NormalizedClientRectangle();AlarmRegion.Normalize();
@@ -117,7 +117,7 @@ namespace UOPilotNew {
         public bool Enabled;
         public NormalizedClientPoint Destination=new NormalizedClientPoint();
         public int HoldMilliseconds=250;
-        public void Normalize(){if(Destination==null)Destination=new NormalizedClientPoint();Destination.Normalize();if(HoldMilliseconds<30)HoldMilliseconds=30;if(HoldMilliseconds>2000)HoldMilliseconds=2000;}
+        public void Normalize(){if(Destination==null)Destination=new NormalizedClientPoint();Destination.Normalize();if(HoldMilliseconds<1)HoldMilliseconds=1;if(HoldMilliseconds>2000)HoldMilliseconds=2000;}
     }
     // Only calibration belongs to the profile. UI Enable/running flags are
     // intentionally absent so they can never leak into the XML.
@@ -304,7 +304,7 @@ namespace UOPilotNew {
                 if(m.KeyName.Length==0)m.KeyName="F1";
                 if(m.KeyVk<0x08)m.KeyVk=0x08;
                 if(m.KeyVk>0xFE)m.KeyVk=0xFE;
-                if(m.IntervalMs<50)m.IntervalMs=50;
+                if(m.IntervalMs<1)m.IntervalMs=1;
                 if(m.IntervalMs>60000)m.IntervalMs=60000;
             }
         }

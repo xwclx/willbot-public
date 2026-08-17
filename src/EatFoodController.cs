@@ -188,7 +188,7 @@ namespace UOPilotNew {
             if (!ValidPoint(r.FoodPoint)) {
                 return "ponto da comida não calibrado";
             }
-            if (r.IntervalMs < 300 || r.IntervalMs > 30000) return "intervalo Eat Food deve estar entre 300 e 30000 ms";
+            if (r.IntervalMs < 1 || r.IntervalMs > 30000) return "intervalo Eat Food deve estar entre 1 e 30000 ms";
             return "";
         }
 
