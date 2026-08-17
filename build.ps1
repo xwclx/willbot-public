@@ -105,12 +105,12 @@ if (!(Test-Path -LiteralPath $appIconPath)) { throw 'Ícone do executável ausen
 #   - Produção (padrão, sem -Smoke): NÃO define SMOKE. O executável vendido
 #     não contém o construtor de bypass de login nem honra --smoke-ui.
 #   - Smoke (build.ps1 -Smoke ou build-smoke.ps1): compila o MESMO código com
-#     /define:SMOKE e gera build\UOPilotNew.smoke.exe (apenas para testes/UI smoke).
+#     /define:SMOKE e gera build\Willbot.smoke.exe (apenas para testes/UI smoke).
 $defines = @()
-$outName = 'UOPilotNew.exe'
+$outName = 'Willbot.exe'
 if ($Smoke) {
     $defines += '/define:SMOKE'
-    $outName = 'UOPilotNew.smoke.exe'
+    $outName = 'Willbot.smoke.exe'
 }
 & $csc /nologo /unsafe /target:winexe ("/win32manifest:" + $manifest) ("/win32icon:" + $appIconPath) ("/out:" + (Join-Path $out $outName)) $refArgs $resArgs $defines $src
 if ($LASTEXITCODE -ne 0) { throw 'Compilação falhou.' }

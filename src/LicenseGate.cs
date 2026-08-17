@@ -799,7 +799,7 @@ namespace UOPilotNew {
     }
 
     // Marca a criação de UMA conta gratuita por máquina. A flag é persistida em
-    // %AppData%\UOPilotNew\runtime\free-account.flag (fora da pasta do exe), de
+    // %AppData%\Willbot\runtime\free-account.flag (fora da pasta do exe), de
     // modo que atualizações não a apagam. O objetivo é impedir que um mesmo
     // computador abra várias contas FREE consumindo o pacote de chaves gratuitas.
     public interface IFreeRegistrationStore {
@@ -816,7 +816,7 @@ namespace UOPilotNew {
         public static string DefaultPath() {
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             if (string.IsNullOrEmpty(appData)) appData = AppDomain.CurrentDomain.BaseDirectory;
-            return Path.Combine(appData, "UOPilotNew", "runtime", "free-account.flag");
+            return Path.Combine(appData, "Willbot", "runtime", "free-account.flag");
         }
 
         public bool HasFreeRegistration() {

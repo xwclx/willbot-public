@@ -360,7 +360,7 @@ class MainFormSecuritySmoke {
         Type storeType=app.GetType("UOPilotNew.Store",true);
         MethodInfo storeSaveTo=storeType.GetMethod("SaveTo",BindingFlags.Public|BindingFlags.Static,null,new Type[]{typeof(Settings),typeof(string),typeof(string).MakeByRefType()},null);
         Need(storeSaveTo!=null,"Store.SaveTo ausente");
-        string delPath=Path.Combine(Path.GetTempPath(),"uopilotnew-mainform-del-smoke.xml");
+        string delPath=Path.Combine(Path.GetTempPath(),"willbot-mainform-del-smoke.xml");
         object[] saveDelArgs={delSettings,delPath,null};
         Need((bool)storeSaveTo.Invoke(null,saveDelArgs),"persistência do perfil excluído falhou");
         MethodInfo storeLoadFrom=storeType.GetMethod("LoadFrom",BindingFlags.Public|BindingFlags.Static,null,new Type[]{typeof(string),typeof(string).MakeByRefType(),typeof(bool)},null);

@@ -355,7 +355,7 @@ namespace UOPilotNew {
     }
     public class LegacyRule { public bool Active=true; public int Key=(int)System.Windows.Forms.Keys.F1; public int Modifiers; public string Resource="HP"; public int Threshold=50; public int Cooldown=1000; }
     static class Store {
-        static string PathName { get { string d=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","runtime"));if(!Directory.Exists(d))Directory.CreateDirectory(d);return Path.Combine(d,"uopilotnew.xml");} }
+        static string PathName { get { string d=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","runtime"));if(!Directory.Exists(d))Directory.CreateDirectory(d);return Path.Combine(d,"willbot.xml");} }
         public static Settings Load(out string notice){return LoadFrom(PathName,out notice,true);}
         public static Settings LoadFrom(string path,out string notice,bool backupLegacy){
             notice="";if(!File.Exists(path))return new Settings();

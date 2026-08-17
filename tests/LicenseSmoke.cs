@@ -251,7 +251,7 @@ class LicenseSmoke {
             Console.WriteLine("[OK] clock rollback -> Expired (fail-closed)");
 
             // 10) Persistencia do cache em disco (LicenseCache real)
-            string tmpDir = Path.Combine(Path.GetTempPath(), "uopilotnew-license-" + Guid.NewGuid().ToString("N"));
+            string tmpDir = Path.Combine(Path.GetTempPath(), "willbot-license-" + Guid.NewGuid().ToString("N"));
             string tmpFile = Path.Combine(tmpDir, "license.json");
             LicenseCache real = new LicenseCache(tmpFile);
             LicenseCacheData saved = Cache("hwid-disk", t.AddDays(7), t, "KEY-DISK");
@@ -452,7 +452,7 @@ class LicenseSmoke {
 
             // 22) Retrocompatibilidade: cache antigo (sem AuthMode) continua valido como key
             {
-                string retroDir = Path.Combine(Path.GetTempPath(), "uopilotnew-license-retro-" + Guid.NewGuid().ToString("N"));
+                string retroDir = Path.Combine(Path.GetTempPath(), "willbot-license-retro-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(retroDir);
                 try {
                     string retroFile = Path.Combine(retroDir, "license.json");

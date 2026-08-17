@@ -17,7 +17,7 @@ using UOPilotNew;
 //   - todas as 7 páginas continuam alcançáveis rolando (EndReachablePages=7)
 //   - nenhuma página precisa de rolagem HORIZONTAL (HorizontalScroll=False)
 //
-// Uso: resolution-test.ps1 (ou: UOPilotNew.ResolutionMatrixSmoke.exe <UOPilotNew.exe>)
+// Uso: resolution-test.ps1 (ou: Willbot.ResolutionMatrixSmoke.exe <Willbot.exe>)
 
 class ResolutionMatrixSmoke {
     sealed class Platform : IGlobalHotkeyPlatform {
@@ -61,7 +61,7 @@ class ResolutionMatrixSmoke {
     static int Main(string[] args) {
         Form form = null;
         try {
-            if (args.Length < 1) { Console.Error.WriteLine("Uso: ResolutionMatrixSmoke <caminho/UOPilotNew.exe>"); return 2; }
+            if (args.Length < 1) { Console.Error.WriteLine("Uso: ResolutionMatrixSmoke <caminho/Willbot.exe>"); return 2; }
             Assembly app = Assembly.LoadFrom(args[0]);
             Type main = app.GetType("UOPilotNew.MainForm", true);
             BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;

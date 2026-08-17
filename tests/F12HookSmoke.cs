@@ -171,7 +171,7 @@ class F12HookSmoke {
             SystemKeyRearm();
             ConservativeUnhookRetry();
             InstallUninstall();
-            string appPath = args.Length > 0 ? args[0] : Path.Combine(Environment.CurrentDirectory, "build", "UOPilotNew.exe");
+            string appPath = args.Length > 0 ? args[0] : Path.Combine(Environment.CurrentDirectory, "build", "Willbot.exe");
             MainFormUsesHook(appPath);
             Console.WriteLine("F12 HOOK SMOKE OK: KEY/SYSKEY down/repeat/up/down rearma, parser legado preservado, install/uninstall, fallback preservado, MainForm usa hook.");
             return 0;

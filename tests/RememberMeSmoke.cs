@@ -14,7 +14,7 @@ class RememberMeSmoke {
     static int Main(string[] args) {
         string path = args.Length > 0 && args[0].Length > 0
             ? args[0]
-            : Path.Combine(Path.GetTempPath(), "uopilotnew-remember-smoke-" + Guid.NewGuid().ToString("N") + ".dat");
+            : Path.Combine(Path.GetTempPath(), "willbot-remember-smoke-" + Guid.NewGuid().ToString("N") + ".dat");
         string dir = Path.GetDirectoryName(path);
         try {
             RememberMe rm = new RememberMe(path);

@@ -20,7 +20,7 @@ namespace UOPilotNew {
         public static string DefaultPath() {
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             if (string.IsNullOrEmpty(appData)) appData = AppDomain.CurrentDomain.BaseDirectory;
-            return Path.Combine(appData, "UOPilotNew", "runtime", "remember.dat");
+            return Path.Combine(appData, "Willbot", "runtime", "remember.dat");
         }
 
         readonly string path;
