@@ -38,6 +38,7 @@ namespace UOPilotNew {
 
     public sealed class EditionGate {
         public const string BlockMessage = "Disponível na versão Premium";
+        public const string DisabledMessage = "Treinador desativado nesta versão";
         readonly IPlanProvider provider;
 
         public EditionGate() : this(null) { }
@@ -52,12 +53,21 @@ namespace UOPilotNew {
                    module == LicenseModule.Trainer || module == LicenseModule.Tools;
         }
 
+        // Módulo DESATIVADO globalmente por decisão de negócio: permanece
+        // bloqueado mesmo para contas Premium. A UI mostra a mensagem própria
+        // (DisabledMessage) e os workers nunca iniciam.
+        public static bool ModuleDisabled(LicenseModule module) {
+            return module == LicenseModule.Trainer;
+        }
+
         public bool IsAllowed(LicenseModule module) {
+            if (ModuleDisabled(module)) return false;
             return IsPremium || !ModuleRequiresPremium(module);
         }
 
         public bool IsAllowed(LicenseModule module, out string reason) {
-            if (IsAllowed(module)) { reason = ""; return true; }
+            if (ModuleDisabled(module)) { reason = DisabledMessage; return false; }
+            if (IsPremium || !ModuleRequiresPremium(module)) { reason = ""; return true; }
             reason = BlockMessage;
             return false;
         }

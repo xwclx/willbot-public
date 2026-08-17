@@ -408,9 +408,10 @@ namespace UOPilotNew {
         bool StartsAllowed(LicenseModule module){return editionGate.IsAllowed(module)&&(!automationSupervisor.BlocksNonHealStarts||resumeTransition);}
         bool EditingAllowed(LicenseModule module){return editionGate.IsAllowed(module);}
         bool EditionBlocked(LicenseModule module,Label statusLabel,string prefix){
-            if(editionGate.IsAllowed(module))return false;
-            Log(prefix+": "+EditionGate.BlockMessage);
-            if(statusLabel!=null)statusLabel.Text="Status: "+EditionGate.BlockMessage;
+            string reason;
+            if(editionGate.IsAllowed(module,out reason))return false;
+            Log(prefix+": "+reason);
+            if(statusLabel!=null)statusLabel.Text="Status: "+reason;
             return true;
         }
         void ApplyEditionUi(){
@@ -420,8 +421,12 @@ namespace UOPilotNew {
                 bool premium=EditionGate.ModuleRequiresPremium(module);
                 bool allowed=editionGate.IsAllowed(module);
                 if(navigationButtons[i]!=null){
-                    navigationButtons[i].Blocked=premium&&!allowed;
-                    string suffix=premium&&!allowed?" — Bloqueado na versão gratuita":"";
+                    navigationButtons[i].Blocked=!allowed;
+                    string suffix="";
+                    if(!allowed){
+                        string reason=editionGate.BlockReason(module);
+                        suffix=reason==EditionGate.DisabledMessage?" — Desativado":" — Bloqueado na versão gratuita";
+                    }
                     navigationButtons[i].AccessibleName=navigationNames[i]+suffix;
                     if(shellTooltip!=null)shellTooltip.SetToolTip(navigationButtons[i],navigationNames[i]+suffix);
                 }
@@ -457,9 +462,12 @@ namespace UOPilotNew {
             Panel page=contentPanels[index];
             Label note=editionNotices[index];
             Button activate=activateButtons[index];
+            bool disabled=EditionGate.ModuleDisabled(ModuleForPage(index));
             // O botão é adicionado ANTES do aviso para o docking empilhar o aviso
             // no topo e o botão logo abaixo (último adicionado fica na borda).
-            if(activate==null&&page!=null){
+            // Para módulo desativado globalmente não há botão de conta: entrar na
+            // conta não libera o recurso.
+            if(activate==null&&page!=null&&!disabled){
                 activate=new ClassicButton();
                 activate.Text="Entrar / Criar conta";
                 activate.Dock=DockStyle.Top;
@@ -484,9 +492,14 @@ namespace UOPilotNew {
                 note.Font=new Font(Font,FontStyle.Bold);
                 note.TextAlign=ContentAlignment.MiddleLeft;
                 note.Padding=new Padding(8,0,4,0);
-                note.Text="Bloqueado na versão gratuita — "+EditionGate.BlockMessage;
+                if(disabled){
+                    note.Text=EditionGate.DisabledMessage;
+                    if(shellTooltip!=null)shellTooltip.SetToolTip(note,"Este recurso não está mais disponível.");
+                }else{
+                    note.Text="Bloqueado na versão gratuita — "+EditionGate.BlockMessage;
+                    if(shellTooltip!=null)shellTooltip.SetToolTip(note,"Assine a versão Premium para liberar este módulo.");
+                }
                 note.AccessibleName=note.Text;
-                if(shellTooltip!=null)shellTooltip.SetToolTip(note,"Assine a versão Premium para liberar este módulo.");
                 page.Controls.Add(note);
                 editionNotices[index]=note;
             }
@@ -1205,8 +1218,8 @@ namespace UOPilotNew {
         void SelectTrainerPoint(int kind){string name=kind==0?"origem da munição":kind==1?"slot da munição":kind==2?"Slime mãe":"ponto de ataque";if(!PrepareTrainerSelection("seleção Trainer: "+name))return;SetSlimeEnable(false);Rectangle client;if(!TrainerClient(out client)){Log("Trainer: seleção de ponto recusada; anexe um alvo visível e não minimizado.");return;}long expected=Interlocked.Read(ref generation);Log("Trainer: clique em "+name+"; Esc/F12 cancela.");using(PointSelectionOverlay overlay=new PointSelectionOverlay(client,name)){activePointOverlay=overlay;DialogResult result=overlay.ShowDialog(this);activePointOverlay=null;if(result!=DialogResult.OK||operationCancelled){Log("Trainer: seleção de ponto cancelada; valor anterior preservado.");return;}Rectangle now;if(expected!=Interlocked.Read(ref generation)||!TrainerClient(out now)||now!=client){Log("Trainer: ponto rejeitado porque alvo/cliente mudou.");return;}Point p=overlay.Selected;NormalizedClientPoint value=new NormalizedClientPoint{Set=true,X=client.Width<=1?0:(float)p.X/(client.Width-1),Y=client.Height<=1?0:(float)p.Y/(client.Height-1),ReferenceWidth=client.Width,ReferenceHeight=client.Height};if(kind==0)currentProfile.Trainer.AmmoSource=value;else if(kind==1)currentProfile.Trainer.AmmoDestination=value;else if(kind==2)currentProfile.Trainer.MotherSlimePoint=value;else currentProfile.Trainer.SlimeAttackPoint=value;string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar Trainer: "+ShortError(error));else Log("Trainer: "+name+" salvo no perfil "+currentProfile.Name+".");UpdateTrainerUi();}}        Rectangle TrainerPixels(NormalizedClientRectangle value,Size size){if(value==null||!value.Set)return Rectangle.Empty;int x=(int)Math.Round(value.X*size.Width),y=(int)Math.Round(value.Y*size.Height),w=(int)Math.Round(value.W*size.Width),h=(int)Math.Round(value.H*size.Height);return Rectangle.Intersect(new Rectangle(0,0,size.Width,size.Height),new Rectangle(x,y,w,h));}
         string CandidateSummary(string name,List<BattleListCandidate> list){Rectangle bounds=Rectangle.Empty;int confidence=0;for(int i=0;i<list.Count;i++){bounds=bounds.IsEmpty?list[i].Bounds:Rectangle.Union(bounds,list[i].Bounds);confidence+=list[i].Confidence;}return name+"="+list.Count+", bounds="+(bounds.IsEmpty?"vazio":bounds.X+","+bounds.Y+" "+bounds.Width+"x"+bounds.Height)+", confiança="+(list.Count==0?0:confidence/list.Count)+"%";}
 
-        void SetSlimeEnable(bool value){if(value&&!editionGate.IsAllowed(LicenseModule.Trainer)){slimeEnabled=false;if(slimeStatus!=null)slimeStatus.Text="Status: "+EditionGate.BlockMessage;value=false;}else if(value&&automationSupervisor.BlocksNonHealStarts&&!resumeTransition){slimeEnabled=false;if(slimeStatus!=null)slimeStatus.Text="Status: Pausado";value=false;}else slimeEnabled=value;if(slimeEnable!=null&&slimeEnable.Checked!=value){loadingUi=true;try{slimeEnable.Checked=value;}finally{loadingUi=false;}}}
-        void SetMonkEnable(bool value){if(value&&!editionGate.IsAllowed(LicenseModule.Trainer)){monkEnabled=false;if(monkStatus!=null)monkStatus.Text="Status: "+EditionGate.BlockMessage;value=false;}else if(value&&automationSupervisor.BlocksNonHealStarts&&!resumeTransition){monkEnabled=false;if(monkStatus!=null)monkStatus.Text="Status: Pausado";value=false;}else monkEnabled=value;if(monkEnable!=null&&monkEnable.Checked!=value){loadingUi=true;try{monkEnable.Checked=value;}finally{loadingUi=false;}}}
+        void SetSlimeEnable(bool value){if(value&&!editionGate.IsAllowed(LicenseModule.Trainer)){slimeEnabled=false;if(slimeStatus!=null)slimeStatus.Text="Status: "+editionGate.BlockReason(LicenseModule.Trainer);value=false;}else if(value&&automationSupervisor.BlocksNonHealStarts&&!resumeTransition){slimeEnabled=false;if(slimeStatus!=null)slimeStatus.Text="Status: Pausado";value=false;}else slimeEnabled=value;if(slimeEnable!=null&&slimeEnable.Checked!=value){loadingUi=true;try{slimeEnable.Checked=value;}finally{loadingUi=false;}}}
+        void SetMonkEnable(bool value){if(value&&!editionGate.IsAllowed(LicenseModule.Trainer)){monkEnabled=false;if(monkStatus!=null)monkStatus.Text="Status: "+editionGate.BlockReason(LicenseModule.Trainer);value=false;}else if(value&&automationSupervisor.BlocksNonHealStarts&&!resumeTransition){monkEnabled=false;if(monkStatus!=null)monkStatus.Text="Status: Pausado";value=false;}else monkEnabled=value;if(monkEnable!=null&&monkEnable.Checked!=value){loadingUi=true;try{monkEnable.Checked=value;}finally{loadingUi=false;}}}
         void CaptureMonkTarget(){if(!PrepareTrainerSelection("calibração Monk"))return;Rectangle client;if(!TrainerClient(out client)){monkStatus.Text="Status: alvo/perfil inválido";return;}Rectangle roi=TrainerPixels(currentProfile.Trainer.BattleListRegion,client.Size);if(roi.Width<40||roi.Height<20){monkStatus.Text="Status: selecione a Battle List antes de capturar";return;}int targetRow=(int)(monkTargetRow!=null?monkTargetRow.Value:1);string targetName=monkTargetName!=null?monkTargetName.Text.Trim():"";if(targetRow<1){monkStatus.Text="Status: linha do alvo inválida; zero calibração";return;}if(MessageBox.Show(this,"Confirme visualmente: o alvo está na linha "+targetRow+" da Battle List. O runtime procurará este template em todas as linhas, sem OCR. Capturar agora?","Confirmar alvo na linha "+targetRow,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes){monkStatus.Text="Status: captura cancelada; template anterior preservado";return;}string error="";Bitmap crop=new Bitmap(roi.Width,roi.Height,PixelFormat.Format24bppRgb);try{using(Graphics graphics=Graphics.FromImage(crop))graphics.CopyFromScreen(client.Left+roi.Left,client.Top+roi.Top,0,0,roi.Size,CopyPixelOperation.SourceCopy);Rectangle checkedClient;if(!TrainerClient(out checkedClient)||checkedClient!=client){monkStatus.Text="Status: alvo/cliente mudou durante captura; template anterior preservado";return;}MonkCalibration calibration;if(!new MonkTargetCalibrator().Calibrate(crop,client.Size,targetRow,targetName,out calibration,out error)){monkStatus.Text="Status: calibração recusada — "+error;return;}currentProfile.Trainer.MonkCalibration=calibration;if(!Store.Save(cfg,out error))monkStatus.Text="Status: calibrado, mas XML falhou — "+error;else monkStatus.Text="Status: alvo confirmado pelo usuário na linha "+targetRow+" salvo; busca em todas as linhas";Log("Monk calibrado para o alvo na linha "+calibration.TargetRow+", capturando somente a ROI, sem OCR contínuo: "+calibration.ConfidenceMetadata+".");}catch(Exception ex){monkStatus.Text="Status: captura exclusiva da ROI falhou — "+ShortError(ex.Message);}finally{crop.Dispose();UpdateTrainerUi();}}
         MonkTrainerRequest MonkRequest(){TrainerSettings t=currentProfile.Trainer;long expected=Interlocked.Read(ref generation);string expectedTitle=Native.Title(target),expectedProfile=currentProfile.Name;return new MonkTrainerRequest(target,targetPid,expected,expectedTitle,expectedProfile,t.BattleListRegion,t.MonkCalibration,t.MonkStopHp,t.MonkResumeHp,250,delegate{return Interlocked.Read(ref generation);},delegate{return currentProfile==null?"":currentProfile.Name;},delegate{return operationCancelled||!monkEnabled;},CancellationToken.None);}
         void StartMonk(){if(EditionBlocked(LicenseModule.Trainer,monkStatus,"Monk")){SetMonkEnable(false);UpdateTrainerUi();return;}if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){if(monkStatus!=null)monkStatus.Text="Status: início bloqueado durante Pause/Fault";return;}SyncTrainer();Rectangle ignored;if(!profileActive||!TrainerClient(out ignored)){SetMonkEnable(false);monkStatus.Text="Status: alvo/perfil inválido — zero input";return;}TrainerSettings t=currentProfile.Trainer;if(t.MonkCalibration==null||!t.MonkCalibration.Set||t.BattleListRegion==null||!t.BattleListRegion.Set){SetMonkEnable(false);monkStatus.Text="Status: selecione Battle List e capture o alvo (linha N)";return;}SetFishingEnable(false);StopFishing(true,"Monk iniciado");SetSlimeEnable(false);StopSlime("Monk iniciado");StopTrainer("Monk iniciado");StopGeneral("Monk iniciado");operationCancelled=false;string error;if(!monkController.Start(MonkRequest(),delegate(long op){Interlocked.Exchange(ref monkOperation,op);},out error)){SetMonkEnable(false);monkStatus.Text="Status: início recusado — "+error;}UpdateTrainerUi();}

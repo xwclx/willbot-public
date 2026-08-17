@@ -23,7 +23,10 @@ class EditionGateSmoke {
             NeedAllowed(free,LicenseModule.Pause,true);
             NeedAllowed(free,LicenseModule.Heal,false);
             NeedAllowed(free,LicenseModule.AutoFishing,false);
-            NeedAllowed(free,LicenseModule.Trainer,false);
+            // Trainer desativado globalmente: bloqueado até no Free, mas com a
+            // mensagem própria de desativado (não "Disponível na versão Premium").
+            Need(!free.IsAllowed(LicenseModule.Trainer),"Trainer deve estar bloqueado no Free");
+            Need(free.BlockReason(LicenseModule.Trainer)==EditionGate.DisabledMessage,"Trainer deve reportar a mensagem de desativado no Free");
             NeedAllowed(free,LicenseModule.Tools,false);
             Need(free.BlockReason(LicenseModule.Heal)==EditionGate.BlockMessage,"BlockReason Heal errado");
             Need(free.BlockReason(LicenseModule.General).Length==0,"BlockReason General deve ser vazio");
@@ -46,7 +49,9 @@ class EditionGateSmoke {
             NeedAllowed(premium,LicenseModule.Pause,true);
             NeedAllowed(premium,LicenseModule.Heal,true);
             NeedAllowed(premium,LicenseModule.AutoFishing,true);
-            NeedAllowed(premium,LicenseModule.Trainer,true);
+            // Trainer está DESATIVADO globalmente: nem Premium libera.
+            Need(!premium.IsAllowed(LicenseModule.Trainer),"Trainer desativado não pode ser liberado nem no Premium");
+            Need(premium.BlockReason(LicenseModule.Trainer)==EditionGate.DisabledMessage,"Trainer deve reportar a mensagem de desativado, não de Premium");
             NeedAllowed(premium,LicenseModule.Tools,true);
 
             FakePlanProvider fake=new FakePlanProvider(Edition.Free);
@@ -55,13 +60,13 @@ class EditionGateSmoke {
             Need(!gated.IsAllowed(LicenseModule.Trainer),"fake Free bloqueia Trainer");
             fake.Edition=Edition.Premium;
             Need(gated.Edition==Edition.Premium,"fake troca para Premium");
-            Need(gated.IsAllowed(LicenseModule.Trainer),"fake Premium libera Trainer");
+            Need(!gated.IsAllowed(LicenseModule.Trainer),"Trainer desativado permanece bloqueado mesmo com fake Premium");
             Need(gated.IsAllowed(LicenseModule.Heal),"fake Premium libera Heal");
             fake.Edition=Edition.Free;
             Need(!gated.IsAllowed(LicenseModule.Tools),"fake retornou a Free bloqueia Tools");
 
             Need(new EditionGate(null).Edition==Edition.Free,"provider nulo vira Free");
-            Console.WriteLine("EDITION GATE SMOKE OK: FREE bloqueia Heal/AutoFishing/Trainer/Tools e mantém General/Debug/Hotkeys/StopAll/Pause; fake simula Premium.");return 0;
+            Console.WriteLine("EDITION GATE SMOKE OK: FREE bloqueia Heal/AutoFishing/Trainer/Tools e mantém General/Debug/Hotkeys/StopAll/Pause; Trainer desativado globalmente (nem Premium); fake simula Premium.");return 0;
         }catch(Exception ex){Console.Error.WriteLine("EDITION GATE SMOKE FAIL: "+ex);return 1;}
     }
 }
