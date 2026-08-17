@@ -1278,6 +1278,7 @@ namespace UOPilotNew {
                 t=currentProfile.Tools;
                 if(t.EatFoodPoint==null||!t.EatFoodPoint.Set){SetEatFoodEnable(false);eatFoodStatus.Text="Status: seleção cancelada — marque e selecione o pixel da food";return;}
             }
+            operationCancelled=false;
             long expected=Interlocked.Read(ref generation);
             EatFoodRequest request=new EatFoodRequest(target,targetPid,expected,t.EatFoodPoint,t.EatFoodIntervalMs,
                 delegate{return Interlocked.Read(ref generation);},
@@ -1355,6 +1356,7 @@ namespace UOPilotNew {
                 t=currentProfile.Tools;
                 if(t.AlarmRegion==null||!t.AlarmRegion.Set){SetAlarmEnable(false);alarmStatus.Text="Status: seleção cancelada — marque e selecione a região do alarme";return;}
             }
+            operationCancelled=false;
             long expected=Interlocked.Read(ref generation);
             string error;
             if(!alarmController.Start(target,targetPid,client,t.AlarmRegion,t.AlarmSensitivity,t.AlarmCooldownMs,expected,
@@ -1435,6 +1437,7 @@ namespace UOPilotNew {
                 t=currentProfile.Tools;
                 if(t.Alarm2Region==null||!t.Alarm2Region.Set){SetAlarm2Enable(false);alarm2Status.Text="Status: seleção cancelada — marque e selecione a região do Alarme 2";return;}
             }
+            operationCancelled=false;
             long expected=Interlocked.Read(ref generation);
 
             string error;
