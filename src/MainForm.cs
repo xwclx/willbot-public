@@ -1392,23 +1392,33 @@ namespace UOPilotNew {
         }
         void SendCtrlLTo(IntPtr hwnd,string moduleName){
             if(hwnd==IntPtr.Zero)return;
-            // Tentativa 1 (recomendada): PostMessage direto na janela do jogo
-            // (estilo UOPilot "post"). Funciona mesmo com o jogo em background
-            // ou minimizado e não depende do foreground lock do Windows.
-            int postError;
-            if(Native.PostKeyChord(hwnd,0x4C,true,false,false,out postError)){
-                Log(moduleName+": Ctrl+L enviado via post (deslogar char)");
-                return;
-            }
-            Log(moduleName+": post falhou (código "+postError+"); tentando foco+SendInput");
-            // Tentativa 2: foco forçado (com workaround do foreground lock) + SendInput.
+            // O client DeusOld/Tibia lê o teclado via DirectInput (polling a cada
+            // frame). A estratégia principal é: trazer o jogo para o foco com
+            // workaround do foreground lock e enviar o chord SEGURANDO as teclas
+            // por ~150ms (um toque instantâneo é perdido pelo polling do jogo).
             if(!Native.ForceForeground(hwnd)){Log(moduleName+": falha de foco para Ctrl+L — zero input");return;}
-            System.Threading.Thread.Sleep(80);
-            if(Native.GetForegroundWindow()!=hwnd){Log(moduleName+": foco não confirmado para Ctrl+L — zero input");return;}
+            System.Threading.Thread.Sleep(120);
+            bool focused=Native.GetForegroundWindow()==hwnd;
             long op=AutomationRuntime.Input.NextOperationId();
             string error;
-            bool ok=AutomationRuntime.Input.SendChord(op,0x4C,true,false,false,delegate{return true;},out error);
-            Log(moduleName+": "+(ok?"Ctrl+L enviado (deslogar char)":"Ctrl+L falhou — "+error));
+            bool ok=false;
+            if(focused){
+                ok=AutomationRuntime.Input.SendChordHeld(op,0x4C,true,false,false,150,delegate{return Native.GetForegroundWindow()==hwnd;},out error);
+                Log(moduleName+": "+(ok?"Ctrl+L enviado e segurado (deslogar char)":"Ctrl+L falhou via SendInput — "+error));
+            }else{
+                Log(moduleName+": foco não confirmado; tentando post direto na janela");
+            }
+            // Fallback: se o SendInput não confirmou (ou foco falhou), envia via
+            // PostMessage direto na janela. Nem todo client processa mensagens
+            // WM_KEYDOWN, mas não custa tentar antes de desistir.
+            if(!ok){
+                int postError;
+                if(Native.PostKeyChord(hwnd,0x4C,true,false,false,out postError)){
+                    Log(moduleName+": Ctrl+L enviado via post (fallback)");
+                }else{
+                    Log(moduleName+": post fallback falhou (código "+postError+")");
+                }
+            }
         }
         // ---- Deslogar Char (aba Tools): função INDIVIDUAL. Mesma lógica do
         // Alarme (AlarmController detecta mudança na região), mas quando detecta,
