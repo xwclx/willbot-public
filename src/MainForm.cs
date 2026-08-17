@@ -247,14 +247,14 @@ namespace UOPilotNew {
         static readonly Size DefaultWindowSize=new Size(330,720);
         const bool DpiAwareManifest=true;
         long monkOperation,pushLootOperation,eatFoodOperation;
-        bool generalRunning; long generalOperation; bool generalStatusSubscribed; bool eatFoodEnabled,alarmEnabled,alarm2Enabled;
+        bool generalRunning; long generalOperation; bool generalStatusSubscribed; bool eatFoodEnabled,alarmEnabled,logoutEnabled;
         Settings cfg; Profile currentProfile; bool profileActive,loadingUi; long generation,ammoOperation; IntPtr target=IntPtr.Zero; uint targetPid; Size calibratedSize; string lastObservedTitle;
         System.Threading.Timer timer; volatile bool running,recalibrating,operationCancelled,masterEnabled,fishingEnabled,fishingStopRequested,trainerRunning,slimeEnabled,monkEnabled;
         bool finalDisposeStarted,ammoStatusSubscribed,suppressAttachCombo,suppressProfileCombo,resumeTransition,hotkeysLoaded,hookInstalled;readonly object monitorGate=new object(),pushSnapshotGate=new object(); readonly HashSet<string> resizeRedetectAttempted=new HashSet<string>();
-        readonly AutoFishingController fishingController=new AutoFishingController(); readonly TrainerInputController trainerInput=new TrainerInputController(); readonly PushLootController pushLootController=new PushLootController(); readonly SlimeTrainerController slimeController=new SlimeTrainerController(); readonly MonkTrainerController monkController=new MonkTrainerController(); readonly GeneralController generalController=new GeneralController(); readonly EatFoodController eatFoodController=new EatFoodController(); readonly AlarmController alarmController=new AlarmController(); readonly AlarmController alarm2Controller=new AlarmController(); readonly BattleListDetector battleListDetector=new BattleListDetector();
+        readonly AutoFishingController fishingController=new AutoFishingController(); readonly TrainerInputController trainerInput=new TrainerInputController(); readonly PushLootController pushLootController=new PushLootController(); readonly SlimeTrainerController slimeController=new SlimeTrainerController(); readonly MonkTrainerController monkController=new MonkTrainerController(); readonly GeneralController generalController=new GeneralController(); readonly EatFoodController eatFoodController=new EatFoodController(); readonly AlarmController alarmController=new AlarmController(); readonly AlarmController logoutController=new AlarmController(); readonly BattleListDetector battleListDetector=new BattleListDetector();
         ClientSelectionOverlay activeOverlay; PointSelectionOverlay activePointOverlay; int tickBusy; TextBox debug;
-        Label profileInfo,pinIndicator,status=null,f12Help=null,hpInfo,mpInfo,hpState,mpState,fishingHotkeyHelp,trainerHotkeyHelp,fishingStatus,battleRegionState,slimeMotherState,slimeAttackState,slimeStatus,monkStatus,monkCalibrationState,ammoSourceState,ammoDestinationState,ammoStatus,pushLootDestinationState,pushLootStatus,pushLootHotkey,generalStatus,healStatus,eatFoodStatus,eatFoodPointState,alarmStatus,alarmRegionState,alarm2Status,alarm2WindowState,alarm2RegionState;
-        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled,eatFoodEnable,alarmEnable,alarm2Enable,alarmLogout,alarm2Logout; ComboBox attachCombo,slimeButton,profileCombo;         Button profileDelete,stopAllNow,eatFoodStart,alarmSelectRegion,alarm2SelectWindow,alarm2SelectRegion; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow,eatFoodInterval,alarmSensitivity,alarmCooldown,alarm2Sensitivity,alarm2Cooldown; TextBox monkTargetName; TableLayoutPanel ruleGrid;
+        Label profileInfo,pinIndicator,status=null,f12Help=null,hpInfo,mpInfo,hpState,mpState,fishingHotkeyHelp,trainerHotkeyHelp,fishingStatus,battleRegionState,slimeMotherState,slimeAttackState,slimeStatus,monkStatus,monkCalibrationState,ammoSourceState,ammoDestinationState,ammoStatus,pushLootDestinationState,pushLootStatus,pushLootHotkey,generalStatus,healStatus,eatFoodStatus,eatFoodPointState,alarmStatus,alarmRegionState,logoutStatus,logoutRegionState;
+        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled,eatFoodEnable,alarmEnable,logoutEnable; ComboBox attachCombo,slimeButton,profileCombo;         Button profileDelete,stopAllNow,eatFoodStart,alarmSelectRegion,logoutSelectRegion; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow,eatFoodInterval,alarmSensitivity,alarmCooldown,logoutSensitivity,logoutCooldown; TextBox monkTargetName; TableLayoutPanel ruleGrid;
         CheckBox[] active=new CheckBox[3]; TextBox[] keys=new TextBox[3]; ComboBox[] manaMode=new ComboBox[3]; NumericUpDown[] threshold=new NumericUpDown[3],minimumMana=new NumericUpDown[3],cooldown=new NumericUpDown[3]; Label[] last=new Label[3];
         string[] lastRuleReason=new string[3];long[] lastRuleLogTicks=new long[3],sendFailureBackoffUntil=new long[3];
         CheckBox[] generalEnable=new CheckBox[4]; ComboBox[] generalKey=new ComboBox[4]; NumericUpDown[] generalInterval=new NumericUpDown[4]; ToolTip generalTooltip;
@@ -278,8 +278,7 @@ namespace UOPilotNew {
         // bloqueie os módulos Premium mesmo com o app aberto. Descartado no Dispose.
         const int LicenseReevaluationPeriodMs=60000;System.Threading.Timer licenseTimer;
         System.Threading.Timer alarmStatusTimer;
-        System.Threading.Timer alarm2StatusTimer;
-        IntPtr alarm2Target=IntPtr.Zero;uint alarm2Pid;
+        System.Threading.Timer logoutStatusTimer;
         readonly SpellInputController spellInputController=new SpellInputController();
         readonly GlobalKeyboardHook keyboardHook=new GlobalKeyboardHook();readonly GlobalHotkeyManager globalHotkeyManager;readonly HotkeyCaptureCoordinator hotkeyCaptureCoordinator=new HotkeyCaptureCoordinator();readonly AutomationSupervisor automationSupervisor;HotkeySettingsSave hotkeySettingsSave=Store.Save;TextBox[] hotkeyCapture=new TextBox[4];CheckBox[] hotkeyEnabled=new CheckBox[4];Label[] hotkeyState=new Label[4];string[] hotkeyEditorError={"","","",""};TextBox toolsHotkeyCapture;Label toolsHotkeyState;
         readonly EditionGate editionGate;readonly KeyAuthPlanProvider licenseProvider;Label[] editionNotices;Button[] activateButtons;MenuItem accountMenuLogoutItem;
@@ -321,7 +320,7 @@ namespace UOPilotNew {
             pushLootController.StatusChanged+=PushLootStatusChanged;
             eatFoodController.StatusChanged+=EatFoodStatusChanged;
             alarmController.AlarmFired+=AlarmFiredHandler;
-            alarm2Controller.AlarmFired+=Alarm2FiredHandler;
+            logoutController.AlarmFired+=LogoutFiredHandler;
             shellTooltip=new ToolTip();
             TableLayoutPanel shell=Grid(1,4);shell.Dock=DockStyle.Fill;shell.BackColor=Color.FromArgb(36,35,31);shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,42));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,100));shell.RowStyles.Add(new RowStyle(SizeType.Absolute,46));shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             ClassicBevelPanel header=new ClassicBevelPanel();header.Dock=DockStyle.Fill;header.Margin=Padding.Empty;TableLayoutPanel headerGrid=Grid(4,1);headerGrid.Dock=DockStyle.Fill;headerGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,42));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,34));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,92));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));headerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,38));
@@ -661,8 +660,8 @@ namespace UOPilotNew {
             // Trava Mira e Alarme. Cada card/controles vive na sua TabPage.
             TableLayoutPanel root=Grid(1,1);root.Dock=DockStyle.Fill;root.Padding=new Padding(7);root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));page.Controls.Add(root);
             TabControl tabs=new TabControl();tabs.Name="toolsTabs";tabs.Dock=DockStyle.Fill;tabs.ItemSize=new Size(105,24);tabs.SizeMode=TabSizeMode.Fixed;
-            TabPage push=new TabPage("Push Loot"),eat=new TabPage("Eat Food"),alarm=new TabPage("Alarme"),alarm2=new TabPage("Alarme 2");
-            tabs.TabPages.Add(push);tabs.TabPages.Add(eat);tabs.TabPages.Add(alarm);tabs.TabPages.Add(alarm2);
+            TabPage push=new TabPage("Push Loot"),eat=new TabPage("Eat Food"),alarm=new TabPage("Alarme"),logout=new TabPage("Deslogar");
+            tabs.TabPages.Add(push);tabs.TabPages.Add(eat);tabs.TabPages.Add(alarm);tabs.TabPages.Add(logout);
             root.Controls.Add(tabs,0,0);
             TableLayoutPanel pr=NarrowStack(push,300);pr.RowCount=9;
             Label title=NarrowLabel("Push Loot");title.Font=new Font(Font,FontStyle.Bold);title.Height=28;pr.Controls.Add(title,0,0);
@@ -676,7 +675,7 @@ namespace UOPilotNew {
             pushLootStatus=InfoLabel();pushLootStatus.Height=42;pushLootStatus.Text="Status: parado";pushLootStatus.TextAlign=ContentAlignment.TopLeft;pushLootStatus.Padding=new Padding(8);pr.Controls.Add(pushLootStatus,0,8);
             TableLayoutPanel er=NarrowStack(eat,230);er.RowCount=1;BuildEatFoodToolsCard(er,0);
             TableLayoutPanel ar=NarrowStack(alarm,270);ar.RowCount=1;BuildAlarmToolsCard(ar,0);
-            TableLayoutPanel ar2=NarrowStack(alarm2,270);ar2.RowCount=1;BuildAlarm2ToolsCard(ar2,0);
+            TableLayoutPanel lr=NarrowStack(logout,270);lr.RowCount=1;BuildLogoutToolsCard(lr,0);
         }
         // ---- Eat Food (aba Tools) ----
         void BuildEatFoodToolsCard(TableLayoutPanel root,int row){
@@ -693,28 +692,26 @@ namespace UOPilotNew {
         // ---- Alarme de aparição (aba Tools) ----
         void BuildAlarmToolsCard(TableLayoutPanel root,int row){
             TableLayoutPanel g;GroupBox card=NarrowCard("Alarme de aparição (battle)",251,out g);
-            g.RowCount=6;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
+            g.RowCount=5;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
             alarmEnable=new CheckBox();alarmEnable.Text="Alarme (battle)";alarmEnable.Dock=DockStyle.Fill;alarmEnable.Padding=new Padding(4,0,0,0);alarmEnable.CheckedChanged+=AlarmEnableChanged;g.Controls.Add(alarmEnable,0,0);g.SetColumnSpan(alarmEnable,2);
             TableLayoutPanel regionRow=Grid(2,1);regionRow.Dock=DockStyle.Fill;regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));alarmSelectRegion=TrainerButton("Selecionar região (battle)");alarmSelectRegion.Click+=delegate{SelectAlarmRegion();};regionRow.Controls.Add(alarmSelectRegion,0,0);alarmRegionState=InfoLabel();alarmRegionState.Dock=DockStyle.Fill;regionRow.Controls.Add(alarmRegionState,1,0);AddNarrowField(g,1,"Região",regionRow);
             alarmSensitivity=new NumericUpDown();alarmSensitivity.Minimum=1;alarmSensitivity.Maximum=10;alarmSensitivity.Value=2;alarmSensitivity.MaximumSize=new Size(150,0);alarmSensitivity.ValueChanged+=AlarmSensitivityChanged;AddNarrowField(g,2,"Sensibilidade",alarmSensitivity);
             alarmCooldown=new NumericUpDown();alarmCooldown.Minimum=200;alarmCooldown.Maximum=60000;alarmCooldown.Value=2000;alarmCooldown.Increment=200;alarmCooldown.MaximumSize=new Size(150,0);alarmCooldown.ValueChanged+=AlarmCooldownChanged;AddNarrowField(g,3,"Cooldown ms",alarmCooldown);
-            g.RowStyles.Add(new RowStyle(SizeType.Absolute,33));alarmLogout=new CheckBox();alarmLogout.Text="Deslogar Char (Ctrl+L)";alarmLogout.Dock=DockStyle.Fill;alarmLogout.Padding=new Padding(4,0,0,0);alarmLogout.Margin=new Padding(2,3,2,3);g.Controls.Add(alarmLogout,0,4);g.SetColumnSpan(alarmLogout,2);
-            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));alarmStatus=InfoLabel();alarmStatus.Height=42;alarmStatus.Text="Status: parado — selecione a box do battle";alarmStatus.TextAlign=ContentAlignment.TopLeft;alarmStatus.Padding=new Padding(8);g.Controls.Add(alarmStatus,0,5);g.SetColumnSpan(alarmStatus,2);
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));alarmStatus=InfoLabel();alarmStatus.Height=42;alarmStatus.Text="Status: parado — selecione a box do battle";alarmStatus.TextAlign=ContentAlignment.TopLeft;alarmStatus.Padding=new Padding(8);g.Controls.Add(alarmStatus,0,4);g.SetColumnSpan(alarmStatus,2);
             root.Controls.Add(card,0,row);
         }
-        // ---- Alarme 2 (aba Tools): mesma lógica do Alarme, mas com janela escolhida
-        // explicitamente pelo usuário (não precisa ser o alvo anexado). Seleciona a
-        // janela, arrasta a box da região; se mudar, apita.
-        void BuildAlarm2ToolsCard(TableLayoutPanel root,int row){
-            TableLayoutPanel g;GroupBox card=NarrowCard("Alarme 2 (janela + battle)",281,out g);
-            g.RowCount=7;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
-            alarm2Enable=new CheckBox();alarm2Enable.Text="Alarme 2 (janela + battle)";alarm2Enable.Dock=DockStyle.Fill;alarm2Enable.Padding=new Padding(4,0,0,0);alarm2Enable.CheckedChanged+=Alarm2EnableChanged;g.Controls.Add(alarm2Enable,0,0);g.SetColumnSpan(alarm2Enable,2);
-            TableLayoutPanel windowRow=Grid(2,1);windowRow.Dock=DockStyle.Fill;windowRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));windowRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));alarm2SelectWindow=TrainerButton("Selecionar janela");alarm2SelectWindow.Click+=delegate{SelectAlarm2Window();};windowRow.Controls.Add(alarm2SelectWindow,0,0);alarm2WindowState=InfoLabel();alarm2WindowState.Dock=DockStyle.Fill;windowRow.Controls.Add(alarm2WindowState,1,0);AddNarrowField(g,1,"Janela",windowRow);
-            TableLayoutPanel regionRow2=Grid(2,1);regionRow2.Dock=DockStyle.Fill;regionRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));regionRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));alarm2SelectRegion=TrainerButton("Selecionar região");alarm2SelectRegion.Click+=delegate{SelectAlarm2Region();};regionRow2.Controls.Add(alarm2SelectRegion,0,0);alarm2RegionState=InfoLabel();alarm2RegionState.Dock=DockStyle.Fill;regionRow2.Controls.Add(alarm2RegionState,1,0);AddNarrowField(g,2,"Região",regionRow2);
-            alarm2Sensitivity=new NumericUpDown();alarm2Sensitivity.Minimum=1;alarm2Sensitivity.Maximum=10;alarm2Sensitivity.Value=2;alarm2Sensitivity.MaximumSize=new Size(150,0);alarm2Sensitivity.ValueChanged+=Alarm2SensitivityChanged;AddNarrowField(g,3,"Sensibilidade",alarm2Sensitivity);
-            alarm2Cooldown=new NumericUpDown();alarm2Cooldown.Minimum=200;alarm2Cooldown.Maximum=60000;alarm2Cooldown.Value=2000;alarm2Cooldown.Increment=200;alarm2Cooldown.MaximumSize=new Size(150,0);alarm2Cooldown.ValueChanged+=Alarm2CooldownChanged;AddNarrowField(g,4,"Cooldown ms",alarm2Cooldown);
-            g.RowStyles.Add(new RowStyle(SizeType.Absolute,33));alarm2Logout=new CheckBox();alarm2Logout.Text="Deslogar Char (Ctrl+L)";alarm2Logout.Dock=DockStyle.Fill;alarm2Logout.Padding=new Padding(4,0,0,0);alarm2Logout.Margin=new Padding(2,3,2,3);g.Controls.Add(alarm2Logout,0,5);g.SetColumnSpan(alarm2Logout,2);
-            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));alarm2Status=InfoLabel();alarm2Status.Height=42;alarm2Status.Text="Status: parado — selecione janela e região (battle)";alarm2Status.TextAlign=ContentAlignment.TopLeft;alarm2Status.Padding=new Padding(8);g.Controls.Add(alarm2Status,0,6);g.SetColumnSpan(alarm2Status,2);
+        // ---- Deslogar Char (aba Tools): função INDIVIDUAL. Mesma lógica do
+        // Alarme (detecção de mudança na região), mas quando detecta, envia
+        // Ctrl+L UMA vez, desativa a própria checkbox e para. O usuário pode
+        // reativar depois marcando a checkbox novamente.
+        void BuildLogoutToolsCard(TableLayoutPanel root,int row){
+            TableLayoutPanel g;GroupBox card=NarrowCard("Deslogar Char (Ctrl+L)",251,out g);
+            g.RowCount=5;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
+            logoutEnable=new CheckBox();logoutEnable.Text="Deslogar Char (Ctrl+L)";logoutEnable.Dock=DockStyle.Fill;logoutEnable.Padding=new Padding(4,0,0,0);logoutEnable.CheckedChanged+=LogoutEnableChanged;g.Controls.Add(logoutEnable,0,0);g.SetColumnSpan(logoutEnable,2);
+            TableLayoutPanel regionRow=Grid(2,1);regionRow.Dock=DockStyle.Fill;regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));logoutSelectRegion=TrainerButton("Selecionar região");logoutSelectRegion.Click+=delegate{SelectLogoutRegion();};regionRow.Controls.Add(logoutSelectRegion,0,0);logoutRegionState=InfoLabel();logoutRegionState.Dock=DockStyle.Fill;regionRow.Controls.Add(logoutRegionState,1,0);AddNarrowField(g,1,"Região",regionRow);
+            logoutSensitivity=new NumericUpDown();logoutSensitivity.Minimum=1;logoutSensitivity.Maximum=10;logoutSensitivity.Value=2;logoutSensitivity.MaximumSize=new Size(150,0);logoutSensitivity.ValueChanged+=LogoutSensitivityChanged;AddNarrowField(g,2,"Sensibilidade",logoutSensitivity);
+            logoutCooldown=new NumericUpDown();logoutCooldown.Minimum=200;logoutCooldown.Maximum=60000;logoutCooldown.Value=2000;logoutCooldown.Increment=200;logoutCooldown.MaximumSize=new Size(150,0);logoutCooldown.ValueChanged+=LogoutCooldownChanged;AddNarrowField(g,3,"Cooldown ms",logoutCooldown);
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));logoutStatus=InfoLabel();logoutStatus.Height=42;logoutStatus.Text="Status: parado — selecione a região a vigiar";logoutStatus.TextAlign=ContentAlignment.TopLeft;logoutStatus.Padding=new Padding(8);g.Controls.Add(logoutStatus,0,4);g.SetColumnSpan(logoutStatus,2);
             root.Controls.Add(card,0,row);
         }
 
@@ -724,7 +721,7 @@ namespace UOPilotNew {
         void BuildDebug(Control page){debug=new TextBox();debug.Multiline=true;debug.ReadOnly=true;debug.WordWrap=true;debug.ScrollBars=ScrollBars.Vertical;debug.Dock=DockStyle.Fill;Button clear=new ClassicButton();clear.Text="Limpar";clear.Dock=DockStyle.Bottom;clear.Height=30;clear.Click+=delegate{debug.Clear();};hpInfo=new Label();mpInfo=new Label();hpInfo.Dock=DockStyle.Top;mpInfo.Dock=DockStyle.Top;hpInfo.Height=38;mpInfo.Height=38;page.Controls.Add(debug);page.Controls.Add(clear);page.Controls.Add(mpInfo);page.Controls.Add(hpInfo);}
         void NavigationClick(object sender,EventArgs e){Button button=sender as Button;if(button==null||!(button.Tag is int))return;SelectContent((int)button.Tag);}
         void SelectContent(int index){if(index<0||index>=contentPanels.Length)return;for(int i=0;i<contentPanels.Length;i++){bool chosen=i==index;contentPanels[i].Visible=chosen;contentPanels[i].TabStop=chosen;if(navigationButtons[i]!=null)navigationButtons[i].Selected=chosen;}selectedContentIndex=index;contentPanels[index].BringToFront();contentPanels[index].Visible=true;RefreshNavigationActivity();}
-        void RefreshNavigationActivity(){if(navigationButtons[0]==null)return;navigationButtons[0].Activity=generalController.IsRunning&&AnyGeneralEnabled()?NavActivity.Running:NavActivity.None;navigationButtons[1].Activity=running?NavActivity.Running:masterEnabled?NavActivity.Warning:NavActivity.None;navigationButtons[2].Activity=fishingController.IsRunning?NavActivity.Running:NavActivity.None;navigationButtons[3].Activity=trainerRunning||slimeController.IsRunning||monkController.IsRunning?NavActivity.Running:(slimeEnabled||monkEnabled?NavActivity.Armed:NavActivity.None);navigationButtons[4].Activity=pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||alarm2Controller.IsRunning?NavActivity.Running:currentProfile!=null&&(currentProfile.Tools.PushLoot.Enabled||currentProfile.Tools.EatFoodEnabled||currentProfile.Tools.AlarmEnabled||currentProfile.Tools.Alarm2Enabled)?NavActivity.Armed:NavActivity.None;navigationButtons[0].IndicatorVisible=true;navigationButtons[0].IndicatorOn=generalController.IsRunning&&AnyGeneralEnabled();navigationButtons[1].IndicatorVisible=true;navigationButtons[1].IndicatorOn=masterEnabled;navigationButtons[2].IndicatorVisible=true;navigationButtons[2].IndicatorOn=fishingController.IsRunning;navigationButtons[3].IndicatorVisible=true;navigationButtons[3].IndicatorOn=false;navigationButtons[4].IndicatorVisible=true;navigationButtons[4].IndicatorOn=pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||alarm2Controller.IsRunning;navigationButtons[5].IndicatorVisible=false;navigationButtons[6].IndicatorVisible=false;bool conflict=false;for(int i=0;i<4;i++)conflict|=globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.Conflict||globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.InternalConflict;navigationButtons[5].Activity=hotkeyCaptureCoordinator.IsCapturing?NavActivity.Warning:conflict?NavActivity.Fault:NavActivity.None;navigationButtons[6].Activity=NavActivity.None;}
+        void RefreshNavigationActivity(){if(navigationButtons[0]==null)return;navigationButtons[0].Activity=generalController.IsRunning&&AnyGeneralEnabled()?NavActivity.Running:NavActivity.None;navigationButtons[1].Activity=running?NavActivity.Running:masterEnabled?NavActivity.Warning:NavActivity.None;navigationButtons[2].Activity=fishingController.IsRunning?NavActivity.Running:NavActivity.None;navigationButtons[3].Activity=trainerRunning||slimeController.IsRunning||monkController.IsRunning?NavActivity.Running:(slimeEnabled||monkEnabled?NavActivity.Armed:NavActivity.None);navigationButtons[4].Activity=pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning?NavActivity.Running:currentProfile!=null&&(currentProfile.Tools.PushLoot.Enabled||currentProfile.Tools.EatFoodEnabled||currentProfile.Tools.AlarmEnabled||currentProfile.Tools.LogoutEnabled)?NavActivity.Armed:NavActivity.None;navigationButtons[0].IndicatorVisible=true;navigationButtons[0].IndicatorOn=generalController.IsRunning&&AnyGeneralEnabled();navigationButtons[1].IndicatorVisible=true;navigationButtons[1].IndicatorOn=masterEnabled;navigationButtons[2].IndicatorVisible=true;navigationButtons[2].IndicatorOn=fishingController.IsRunning;navigationButtons[3].IndicatorVisible=true;navigationButtons[3].IndicatorOn=false;navigationButtons[4].IndicatorVisible=true;navigationButtons[4].IndicatorOn=pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning;navigationButtons[5].IndicatorVisible=false;navigationButtons[6].IndicatorVisible=false;bool conflict=false;for(int i=0;i<4;i++)conflict|=globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.Conflict||globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.InternalConflict;navigationButtons[5].Activity=hotkeyCaptureCoordinator.IsCapturing?NavActivity.Warning:conflict?NavActivity.Fault:NavActivity.None;navigationButtons[6].Activity=NavActivity.None;}
         void ThemeControls(Control parent){foreach(Control c in parent.Controls){if(c is ClassicNavButton){ThemeControls(c);continue;}if(c is TextBox||c is ComboBox||c is NumericUpDown){c.BackColor=Color.FromArgb(242,235,216);c.ForeColor=Color.FromArgb(23,23,19);}else if(c is Button){if(Object.ReferenceEquals(c,stopAllNow)){c.BackColor=Color.FromArgb(160,26,26);c.ForeColor=Color.White;((Button)c).FlatStyle=FlatStyle.Flat;((Button)c).FlatAppearance.BorderColor=Color.FromArgb(210,80,80);}else{c.BackColor=Color.FromArgb(70,66,56);c.ForeColor=Color.FromArgb(242,235,216);((Button)c).FlatStyle=FlatStyle.Flat;((Button)c).FlatAppearance.BorderColor=Color.FromArgb(119,112,95);}}else if(c is TabPage||c is TableLayoutPanel||c is GroupBox||c is Panel){if(!(c is ClassicBevelPanel))c.BackColor=Color.FromArgb(53,51,44);c.ForeColor=Color.FromArgb(242,235,216);}else if(c is Label||c is CheckBox){Color f=c.ForeColor;if(f==Color.DarkGreen)c.ForeColor=Color.FromArgb(143,209,127);else if(f==Color.DarkRed)c.ForeColor=Color.FromArgb(255,138,132);else if(!Object.ReferenceEquals(c,hpState)&&!Object.ReferenceEquals(c,mpState)&&!Object.ReferenceEquals(c,f12Help)){if(f==Color.Gray||f==SystemColors.GrayText)c.ForeColor=Color.FromArgb(158,151,135);else if(f==SystemColors.ControlText||f==Color.DarkBlue)c.ForeColor=Color.FromArgb(242,235,216);}}ThemeControls(c);}}
         internal void SelectContentForSmoke(int index){SelectContent(index);Application.DoEvents();}
         internal bool ScrollPageToEndForSmoke(int index){
@@ -1179,11 +1176,9 @@ namespace UOPilotNew {
             if(alarmEnable!=null)t.AlarmEnabled=alarmEnable.Checked;
             if(alarmSensitivity!=null)t.AlarmSensitivity=(int)alarmSensitivity.Value;
             if(alarmCooldown!=null)t.AlarmCooldownMs=(int)alarmCooldown.Value;
-            if(alarmLogout!=null)t.AlarmLogout=alarmLogout.Checked;
-            if(alarm2Enable!=null)t.Alarm2Enabled=alarm2Enable.Checked;
-            if(alarm2Sensitivity!=null)t.Alarm2Sensitivity=(int)alarm2Sensitivity.Value;
-            if(alarm2Cooldown!=null)t.Alarm2CooldownMs=(int)alarm2Cooldown.Value;
-            if(alarm2Logout!=null)t.Alarm2Logout=alarm2Logout.Checked;
+            if(logoutEnable!=null)t.LogoutEnabled=logoutEnable.Checked;
+            if(logoutSensitivity!=null)t.LogoutSensitivity=(int)logoutSensitivity.Value;
+            if(logoutCooldown!=null)t.LogoutCooldownMs=(int)logoutCooldown.Value;
             
         }
         void UpdateToolsUi(){
@@ -1193,24 +1188,21 @@ namespace UOPilotNew {
             bool startsAllowed=StartsAllowed(LicenseModule.Tools);
             if(eatFoodPointState!=null){bool sel=t.EatFoodPoint!=null&&t.EatFoodPoint.Set;eatFoodPointState.Text=sel?"SELECIONADO":"";eatFoodPointState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(eatFoodPointState,sel?FishingPointText(t.EatFoodPoint):"Selecione o slot da food");}
             if(alarmRegionState!=null){bool sel=t.AlarmRegion!=null&&t.AlarmRegion.Set;alarmRegionState.Text=sel?"SELECIONADO":"";alarmRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(alarmRegionState,sel?FishingAreaText(t.AlarmRegion):"Selecione a região do alarme");}
-            if(alarm2WindowState!=null){bool sel=alarm2Target!=IntPtr.Zero;alarm2WindowState.Text=sel?"SELECIONADA":"";alarm2WindowState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(alarm2WindowState,sel?Native.Title(alarm2Target):"Selecione a janela do Alarme 2");}
-            if(alarm2RegionState!=null){bool sel=t.Alarm2Region!=null&&t.Alarm2Region.Set;alarm2RegionState.Text=sel?"SELECIONADO":"";alarm2RegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(alarm2RegionState,sel?FishingAreaText(t.Alarm2Region):"Selecione a regi�o do Alarme 2");}
+            if(logoutRegionState!=null){bool sel=t.LogoutRegion!=null&&t.LogoutRegion.Set;logoutRegionState.Text=sel?"SELECIONADO":"";logoutRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(logoutRegionState,sel?FishingAreaText(t.LogoutRegion):"Selecione a região do Deslogar");}
             
             
             SetSelectionButtonsEnabled(contentPanels[4],startsAllowed);
             if(eatFoodEnable!=null)eatFoodEnable.Enabled=startsAllowed;
             if(alarmEnable!=null)alarmEnable.Enabled=startsAllowed;
-            if(alarmLogout!=null)alarmLogout.Enabled=startsAllowed;
-            if(alarm2Enable!=null)alarm2Enable.Enabled=startsAllowed;
-            if(alarm2Logout!=null)alarm2Logout.Enabled=startsAllowed;
+            if(logoutEnable!=null)logoutEnable.Enabled=startsAllowed;
 
 
             
             if(eatFoodInterval!=null)eatFoodInterval.Enabled=startsAllowed;
             if(alarmSensitivity!=null)alarmSensitivity.Enabled=startsAllowed;
             if(alarmCooldown!=null)alarmCooldown.Enabled=startsAllowed;
-            if(alarm2Sensitivity!=null)alarm2Sensitivity.Enabled=startsAllowed;
-            if(alarm2Cooldown!=null)alarm2Cooldown.Enabled=startsAllowed;
+            if(logoutSensitivity!=null)logoutSensitivity.Enabled=startsAllowed;
+            if(logoutCooldown!=null)logoutCooldown.Enabled=startsAllowed;
 
 
             if(eatFoodStart!=null){bool run=eatFoodController.IsRunning;eatFoodStart.Text=run?"Parar":"Iniciar";eatFoodStart.Enabled=run||(startsAllowed&&profileActive);}
@@ -1218,11 +1210,11 @@ namespace UOPilotNew {
             // nunca a preferência do perfil. Isso garante que desmarcar permanece desmarcado
             // (o perfil pode ficar dessincronizado após o usuário desmarcar ou o módulo parar
             // sozinho) e que o worker parado não "re-marca" a caixa.
-            bool eatRunning=eatFoodController.IsRunning,alarmRunning=alarmController.IsRunning,alarm2Running=alarm2Controller.IsRunning;
+            bool eatRunning=eatFoodController.IsRunning,alarmRunning=alarmController.IsRunning,logoutRunning=logoutController.IsRunning;
 
             if(eatFoodEnable!=null&&eatFoodEnable.Checked!=eatRunning){loadingUi=true;try{eatFoodEnable.Checked=eatRunning;}finally{loadingUi=false;}}
             if(alarmEnable!=null&&alarmEnable.Checked!=alarmRunning){loadingUi=true;try{alarmEnable.Checked=alarmRunning;}finally{loadingUi=false;}}
-            if(alarm2Enable!=null&&alarm2Enable.Checked!=alarm2Running){loadingUi=true;try{alarm2Enable.Checked=alarm2Running;}finally{loadingUi=false;}}
+            if(logoutEnable!=null&&logoutEnable.Checked!=logoutRunning){loadingUi=true;try{logoutEnable.Checked=logoutRunning;}finally{loadingUi=false;}}
 
             
             RefreshHotkeyUi();
@@ -1239,11 +1231,9 @@ namespace UOPilotNew {
                 if(alarmEnable!=null)alarmEnable.Checked=t.AlarmEnabled;
                 if(alarmSensitivity!=null)alarmSensitivity.Value=t.AlarmSensitivity;
                 if(alarmCooldown!=null)alarmCooldown.Value=t.AlarmCooldownMs;
-                if(alarmLogout!=null)alarmLogout.Checked=t.AlarmLogout;
-                if(alarm2Enable!=null)alarm2Enable.Checked=t.Alarm2Enabled;
-                if(alarm2Sensitivity!=null)alarm2Sensitivity.Value=t.Alarm2Sensitivity;
-                if(alarm2Cooldown!=null)alarm2Cooldown.Value=t.Alarm2CooldownMs;
-                if(alarm2Logout!=null)alarm2Logout.Checked=t.Alarm2Logout;
+                if(logoutEnable!=null)logoutEnable.Checked=t.LogoutEnabled;
+                if(logoutSensitivity!=null)logoutSensitivity.Value=t.LogoutSensitivity;
+                if(logoutCooldown!=null)logoutCooldown.Value=t.LogoutCooldownMs;
 
 
 
@@ -1398,7 +1388,6 @@ namespace UOPilotNew {
         void AlarmFiredHandler(string message){
             System.Media.SystemSounds.Exclamation.Play();
             try { System.Console.Beep(1200, 300); } catch { }
-            if(alarmLogout!=null&&alarmLogout.Checked&&target!=IntPtr.Zero)SendCtrlLTo(target,"Alarme");
             Ui(delegate{if(alarmStatus!=null)alarmStatus.Text="Status: ALARME! "+message;Log("Alarme: "+message);});
         }
         void SendCtrlLTo(IntPtr hwnd,string moduleName){
@@ -1411,117 +1400,96 @@ namespace UOPilotNew {
             bool ok=AutomationRuntime.Input.SendChord(op,0x4C,true,false,false,delegate{return true;},out error);
             Log(moduleName+": "+(ok?"Ctrl+L enviado (deslogar char)":"Ctrl+L falhou — "+error));
         }
-        // ---- Alarme 2 (janela avulsa) ----
-        void SetAlarm2Enable(bool value){
-            if(value&&!editionGate.IsAllowed(LicenseModule.Tools)){alarm2Enabled=false;if(alarm2Status!=null)alarm2Status.Text="Status: "+EditionGate.BlockMessage;value=false;}
-            else if(value&&automationSupervisor.BlocksNonHealStarts&&!resumeTransition){alarm2Enabled=false;if(alarm2Status!=null)alarm2Status.Text="Status: Pausado";value=false;}
-            else alarm2Enabled=value;
-            if(alarm2Enable!=null&&alarm2Enable.Checked!=value){loadingUi=true;try{alarm2Enable.Checked=value;}finally{loadingUi=false;}}
+        // ---- Deslogar Char (aba Tools): função INDIVIDUAL. Mesma lógica do
+        // Alarme (AlarmController detecta mudança na região), mas quando detecta,
+        // envia Ctrl+L UMA vez, desativa a própria checkbox e para. O usuário
+        // pode reativar depois marcando a checkbox novamente.
+        void SetLogoutEnable(bool value){
+            if(value&&!editionGate.IsAllowed(LicenseModule.Tools)){logoutEnabled=false;if(logoutStatus!=null)logoutStatus.Text="Status: "+EditionGate.BlockMessage;value=false;}
+            else if(value&&automationSupervisor.BlocksNonHealStarts&&!resumeTransition){logoutEnabled=false;if(logoutStatus!=null)logoutStatus.Text="Status: Pausado";value=false;}
+            else logoutEnabled=value;
+            if(logoutEnable!=null&&logoutEnable.Checked!=value){loadingUi=true;try{logoutEnable.Checked=value;}finally{loadingUi=false;}}
         }
-        void Alarm2EnableChanged(object sender,EventArgs e){
+        void LogoutEnableChanged(object sender,EventArgs e){
             if(loadingUi||currentProfile==null)return;
-            alarm2Enabled=alarm2Enable.Checked;
-            if(alarm2Enabled)StartAlarm2();else StopAlarm2("checkbox desmarcada");
-            SyncTools();string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar Alarme 2: "+ShortError(error));
+            logoutEnabled=logoutEnable.Checked;
+            if(logoutEnabled)StartLogout();else StopLogout("checkbox desmarcada");
+            SyncTools();string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar Deslogar Char: "+ShortError(error));
         }
-        void StartAlarm2(){
-            if(EditionBlocked(LicenseModule.Tools,alarm2Status,"Alarme 2")){SetAlarm2Enable(false);return;}
-            if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SetAlarm2Enable(false);if(alarm2Status!=null)alarm2Status.Text="Status: início bloqueado durante Pause/Fault";return;}
+        void StartLogout(){
+            if(EditionBlocked(LicenseModule.Tools,logoutStatus,"Deslogar Char")){SetLogoutEnable(false);return;}
+            if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SetLogoutEnable(false);if(logoutStatus!=null)logoutStatus.Text="Status: início bloqueado durante Pause/Fault";return;}
             SyncTools();
-            if(alarm2Target==IntPtr.Zero||!Native.IsWindow(alarm2Target)){SetAlarm2Enable(false);alarm2Status.Text="Status: selecione a janela do Alarme 2 primeiro";return;}
-            uint pid;if(!Valid(alarm2Target,out pid)||pid!=alarm2Pid){SetAlarm2Enable(false);alarm2Status.Text="Status: janela do Alarme 2 inválida — zero input";return;}
-            Rectangle client;if(!Native.Client(alarm2Target,out client)){SetAlarm2Enable(false);alarm2Status.Text="Status: área cliente da janela indisponível — zero input";return;}
+            Rectangle client;uint pid;
+            if(!profileActive||!Valid(target,out pid)||pid!=targetPid||!Native.Client(target,out client)){SetLogoutEnable(false);logoutStatus.Text="Status: alvo/perfil inválido — zero input";return;}
             ToolsSettings t=currentProfile.Tools;
-            if(t.Alarm2Region==null||!t.Alarm2Region.Set){
-                SelectAlarm2Region();
+            if(t.LogoutRegion==null||!t.LogoutRegion.Set){
+                SelectLogoutRegion();
                 t=currentProfile.Tools;
-                if(t.Alarm2Region==null||!t.Alarm2Region.Set){SetAlarm2Enable(false);alarm2Status.Text="Status: seleção cancelada — marque e selecione a região do Alarme 2";return;}
+                if(t.LogoutRegion==null||!t.LogoutRegion.Set){SetLogoutEnable(false);logoutStatus.Text="Status: seleção cancelada — marque e selecione a região do Deslogar";return;}
             }
             operationCancelled=false;
             long expected=Interlocked.Read(ref generation);
-
             string error;
-            if(!alarm2Controller.Start(alarm2Target,alarm2Pid,client,t.Alarm2Region,t.Alarm2Sensitivity,t.Alarm2CooldownMs,expected,
+            if(!logoutController.Start(target,targetPid,client,t.LogoutRegion,t.LogoutSensitivity,t.LogoutCooldownMs,expected,
                 delegate{return Interlocked.Read(ref generation);},
-                delegate{return operationCancelled||!alarm2Enabled||automationSupervisor.BlocksNonHealStarts;},
+                delegate{return operationCancelled||!logoutEnabled||automationSupervisor.BlocksNonHealStarts;},
                 out error)){
-                SetAlarm2Enable(false);alarm2Status.Text="Status: início recusado — "+error;return;
+                SetLogoutEnable(false);logoutStatus.Text="Status: início recusado — "+error;return;
             }
-            if(alarm2Status!=null)alarm2Status.Text="Status: monitorando Battle List — apita quando \""+t.Alarm2Calibration.ExpectedLabel+"\" aparecer";
-            if(alarm2StatusTimer==null)alarm2StatusTimer=new System.Threading.Timer(Alarm2StatusTick,null,400,400);
+            if(logoutStatus!=null)logoutStatus.Text="Status: vigiando região — ao detectar mudança envia Ctrl+L e desativa";
+            if(logoutStatusTimer==null)logoutStatusTimer=new System.Threading.Timer(LogoutStatusTick,null,400,400);
             UpdateToolsUi();
         }
-        bool StopAlarm2(string why){
-            if(alarm2StatusTimer!=null){alarm2StatusTimer.Dispose();alarm2StatusTimer=null;}
-            bool ok=alarm2Controller.Stop();
-            if(alarm2Status!=null)alarm2Status.Text=ok?"Status: parado — "+why:"Status: CRÍTICA — worker/cleanup Alarme 2 pendente; STOP ALL tentará novamente";
+        bool StopLogout(string why){
+            if(logoutStatusTimer!=null){logoutStatusTimer.Dispose();logoutStatusTimer=null;}
+            bool ok=logoutController.Stop();
+            if(logoutStatus!=null)logoutStatus.Text=ok?"Status: parado — "+why:"Status: CRÍTICA — worker/cleanup Deslogar pendente; STOP ALL tentará novamente";
             UpdateToolsUi();
             return ok;
         }
-        void Alarm2StatusTick(object state){
-            if(InvokeRequired){try{BeginInvoke(new Action(delegate{Alarm2StatusTick(state);}));}catch{}return;}
-            if(alarm2Controller.IsRunning&&alarm2Status!=null){
-                string lastError=alarm2Controller.LastError;
-                if(lastError!=null&&lastError.Length>0)alarm2Status.Text="Status: monitorando — "+lastError;
+        void LogoutStatusTick(object state){
+            if(InvokeRequired){try{BeginInvoke(new Action(delegate{LogoutStatusTick(state);}));}catch{}return;}
+            if(logoutController.IsRunning&&logoutStatus!=null){
+                string lastError=logoutController.LastError;
+                if(lastError!=null&&lastError.Length>0)logoutStatus.Text="Status: vigiando — "+lastError;
             }
         }
-        void Alarm2FiredHandler(string message){
-            System.Media.SystemSounds.Exclamation.Play();
-            try { System.Console.Beep(1200, 300); } catch { }
-            if(alarm2Logout!=null&&alarm2Logout.Checked&&alarm2Target!=IntPtr.Zero)SendCtrlLTo(alarm2Target,"Alarme 2");
-            Ui(delegate{if(alarm2Status!=null)alarm2Status.Text="Status: ALARME! "+message;Log("Alarme 2: "+message);});
+        void LogoutFiredHandler(string message){
+            // Disparou: envia Ctrl+L UMA vez, desativa a própria checkbox e para.
+            if(target!=IntPtr.Zero)SendCtrlLTo(target,"Deslogar Char");
+            Ui(delegate{
+                SetLogoutEnable(false);
+                StopLogout("Ctrl+L enviado (deslogar char)");
+                if(logoutStatus!=null)logoutStatus.Text="Status: Ctrl+L enviado — deslogar concluído; reative pela checkbox se quiser";
+                Log("Deslogar Char: Ctrl+L enviado e função desativada.");
+            });
         }
-        void Alarm2SensitivityChanged(object sender,EventArgs e){
+        void LogoutSensitivityChanged(object sender,EventArgs e){
             if(loadingUi||currentProfile==null)return;
-            currentProfile.Tools.Alarm2Sensitivity=(int)alarm2Sensitivity.Value;
-            alarm2Controller.SetSensitivity((int)alarm2Sensitivity.Value);
-            string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar sensibilidade do Alarme 2: "+ShortError(error));
+            currentProfile.Tools.LogoutSensitivity=(int)logoutSensitivity.Value;
+            logoutController.SetSensitivity((int)logoutSensitivity.Value);
+            string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar sensibilidade do Deslogar: "+ShortError(error));
         }
-        void Alarm2CooldownChanged(object sender,EventArgs e){
+        void LogoutCooldownChanged(object sender,EventArgs e){
             if(loadingUi||currentProfile==null)return;
-            currentProfile.Tools.Alarm2CooldownMs=(int)alarm2Cooldown.Value;
-            alarm2Controller.SetCooldownMs((int)alarm2Cooldown.Value);
-            string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar cooldown do Alarme 2: "+ShortError(error));
+            currentProfile.Tools.LogoutCooldownMs=(int)logoutCooldown.Value;
+            logoutController.SetCooldownMs((int)logoutCooldown.Value);
+            string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar cooldown do Deslogar: "+ShortError(error));
         }
-        void SelectAlarm2Window(){
-            if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SelectionBlockedStatus(alarm2Status);return;}
-            StopAlarm2("seleção de janela");
-            ContextMenu cm=new ContextMenu();int count=0;
-            Native.EnumWindows(delegate(IntPtr h,IntPtr z){
-                if(h!=Handle&&Native.IsWindowVisible(h)&&!Native.IsIconic(h)){
-                    string t=Native.Title(h);
-                    if(t.Trim().Length==0)return true;
-                    MenuItem x=new MenuItem(t+" [0x"+h.ToInt64().ToString("X")+"]");x.Tag=h;
-                    x.Click+=delegate(object s,EventArgs e){
-                        IntPtr hw=(IntPtr)((MenuItem)s).Tag;
-                        uint pid;if(!Valid(hw,out pid)){alarm2Status.Text="Status: janela inválida — zero input";return;}
-                        alarm2Target=hw;alarm2Pid=pid;
-                        if(alarm2WindowState!=null){alarm2WindowState.Text="SELECIONADA";alarm2WindowState.ForeColor=Color.FromArgb(143,209,127);shellTooltip.SetToolTip(alarm2WindowState,Native.Title(hw));}
-                        if(alarm2Status!=null)alarm2Status.Text="Status: janela selecionada — arraste a região";
-                        UpdateToolsUi();
-                    };
-                    cm.MenuItems.Add(x);count++;
-                }
-                return true;
-            },IntPtr.Zero);
-            if(count==0){alarm2Status.Text="Status: nenhuma janela visível encontrada";return;}
-            cm.Show(this,new Point(12,75));
-        }
-        void SelectAlarm2Region(){
-            if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SelectionBlockedStatus(alarm2Status);return;}
-            StopAlarm2("seleção de região");
-            if(alarm2Target==IntPtr.Zero){alarm2Status.Text="Status: selecione a janela primeiro";return;}
-            uint pid;Rectangle client;
-            if(!Valid(alarm2Target,out pid)||pid!=alarm2Pid||!Native.Client(alarm2Target,out client)){alarm2Status.Text="Status: janela inválida — zero input";return;}
+        void SelectLogoutRegion(){
+            if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SelectionBlockedStatus(logoutStatus);return;}
+            StopLogout("seleção de região");
+            Rectangle client;if(!TrainerClient(out client)){logoutStatus.Text="Status: cliente inválido — zero input";return;}
             long expected=Interlocked.Read(ref generation);
-            Log("Alarme 2: arraste a box ao redor da região a vigiar; se mudar, apita. Esc/F12 cancela.");
-            using(ClientSelectionOverlay overlay=new ClientSelectionOverlay(client,"região do Alarme 2",8,8,"Alarme 2: arraste a box ao redor da região. Se mudar, apita. Esc/F12 cancela.")){
+            Log("Deslogar Char: arraste a box ao redor da região a vigiar; se mudar, envia Ctrl+L. Esc/F12 cancela.");
+            using(ClientSelectionOverlay overlay=new ClientSelectionOverlay(client,"região do Deslogar",8,8,"Deslogar Char: arraste a box ao redor da região. Se mudar, envia Ctrl+L. Esc/F12 cancela.")){
                 activeOverlay=overlay;DialogResult result=overlay.ShowDialog(this);activeOverlay=null;
                 Rectangle now;
-                if(result!=DialogResult.OK||expected!=Interlocked.Read(ref generation)||!Native.Client(alarm2Target,out now)||now!=client){alarm2Status.Text="Status: seleção cancelada/cliente mudou";return;}
+                if(result!=DialogResult.OK||expected!=Interlocked.Read(ref generation)||!TrainerClient(out now)||now!=client){logoutStatus.Text="Status: seleção cancelada/cliente mudou";return;}
                 Rectangle r=overlay.Selected;
-                currentProfile.Tools.Alarm2Region=new NormalizedClientRectangle{Set=true,X=(float)r.X/client.Width,Y=(float)r.Y/client.Height,W=(float)r.Width/client.Width,H=(float)r.Height/client.Height,ReferenceWidth=client.Width,ReferenceHeight=client.Height};
-                string error;if(!Store.Save(cfg,out error))alarm2Status.Text="Status: região aplicada, persistência falhou — "+ShortError(error);else alarm2Status.Text="Status: região selecionada";
+                currentProfile.Tools.LogoutRegion=new NormalizedClientRectangle{Set=true,X=(float)r.X/client.Width,Y=(float)r.Y/client.Height,W=(float)r.Width/client.Width,H=(float)r.Height/client.Height,ReferenceWidth=client.Width,ReferenceHeight=client.Height};
+                string error;if(!Store.Save(cfg,out error))logoutStatus.Text="Status: região aplicada, persistência falhou — "+ShortError(error);else logoutStatus.Text="Status: região selecionada";
             }
             UpdateToolsUi();
         }
@@ -1606,7 +1574,7 @@ namespace UOPilotNew {
         void Start(){if(!editionGate.IsAllowed(LicenseModule.Heal)){Log("Heal: "+EditionGate.BlockMessage);if(healStatus!=null)healStatus.Text="Heal — "+EditionGate.BlockMessage;return;}SyncRules();if(running){SetHealStatus("Heal ativo");return;}string acquireError;long expected=Interlocked.Read(ref generation);if(!spellInputController.Start(expected,delegate{return StopSpellsOwned("transição global");},out acquireError)){running=false;SetHealStatus("Heal aguardando: início falhou — "+acquireError);return;}lock(monitorGate){if(timer!=null)timer.Dispose();operationCancelled=false;running=true;timer=new System.Threading.Timer(Tick,null,0,200);}for(int i=0;i<3;i++){Rule r=currentProfile.Rules[i];UiLast(i,r.Active?"aguardando":"inativa");if(r.Active)Log("Heal "+(i+1)+" ativo: "+KeyText(r)+" | Vida <= "+r.HpThresholdPercent+"% | Mana "+r.ManaMode+" "+r.MinimumMana+" | "+r.Cooldown+" ms.");}SetHealStatus("Heal ativo");Log("Heal iniciado em coexistência com o modo não-Heal ativo para o perfil "+currentProfile.Name+".");}
         bool StopSpellsOwned(string why){running=false;operationCancelled=true;lock(monitorGate){if(timer!=null){timer.Dispose();timer=null;}}bool released=spellInputController.Stop();Log(released?"Monitoramento/Magias parado: "+why:"CRÍTICA: Magias não confirmou cleanup; owner preservado — "+why);return released;}
         void Stop(string why){StopSpellsOwned(why);}
-        void StopAllF12(){automationSupervisor.StopAll();bool hadWork=running||recalibrating||pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||alarm2Controller.IsRunning||fishingController.IsRunning||trainerRunning||slimeController.IsRunning||monkController.IsRunning||generalController.IsRunning||activeOverlay!=null||activePointOverlay!=null;StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();bool pushStopped=StopPushLoot("STOP ALL");bool eatStopped=StopEatFood("STOP ALL");bool alarmStopped=StopAlarm("STOP ALL");bool alarm2Stopped=StopAlarm2("STOP ALL");bool spellsStopped=StopSpellsOwned("STOP ALL");bool fishingStopped=StopFishing(true,"STOP ALL");bool slimeStopped=StopSlime("STOP ALL");bool monkStopped=StopMonk("STOP ALL");bool trainerReleased=StopTrainer("STOP ALL");bool generalStopped=StopGeneral("STOP ALL");string coordinatorError;bool globalStopped=AutomationRuntime.Coordinator.CancelAll(out coordinatorError);if(!pushStopped||!spellsStopped||!fishingStopped||!trainerReleased||!slimeStopped||!monkStopped||!generalStopped||!eatStopped||!alarmStopped||!alarm2Stopped)Log("STOP ALL: CRÍTICA — parada/cleanup pendente:"+(!pushStopped?" Push Loot":"")+(!spellsStopped?" Heal":"")+(!fishingStopped?" Fishing":"")+(!trainerReleased?" Trainer":"")+(!slimeStopped?" Slime":"")+(!monkStopped?" Monk":"")+(!generalStopped?" General":"")+(!eatStopped?" Eat Food":"")+(!alarmStopped?" Alarme":"")+(!alarm2Stopped?" Alarme 2":"")+"; owner mantido.");else if(!globalStopped)Log("STOP ALL: owner preservado — "+coordinatorError);else Log(hadWork?"STOP ALL: módulos parados e input liberado":"STOP ALL: estado parado confirmado.");RefreshAutomationStateUi();}
+        void StopAllF12(){automationSupervisor.StopAll();bool hadWork=running||recalibrating||pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning||fishingController.IsRunning||trainerRunning||slimeController.IsRunning||monkController.IsRunning||generalController.IsRunning||activeOverlay!=null||activePointOverlay!=null;StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();bool pushStopped=StopPushLoot("STOP ALL");bool eatStopped=StopEatFood("STOP ALL");bool alarmStopped=StopAlarm("STOP ALL");bool logoutStopped=StopLogout("STOP ALL");bool spellsStopped=StopSpellsOwned("STOP ALL");bool fishingStopped=StopFishing(true,"STOP ALL");bool slimeStopped=StopSlime("STOP ALL");bool monkStopped=StopMonk("STOP ALL");bool trainerReleased=StopTrainer("STOP ALL");bool generalStopped=StopGeneral("STOP ALL");string coordinatorError;bool globalStopped=AutomationRuntime.Coordinator.CancelAll(out coordinatorError);if(!pushStopped||!spellsStopped||!fishingStopped||!trainerReleased||!slimeStopped||!monkStopped||!generalStopped||!eatStopped||!alarmStopped||!logoutStopped)Log("STOP ALL: CRÍTICA — parada/cleanup pendente:"+(!pushStopped?" Push Loot":"")+(!spellsStopped?" Heal":"")+(!fishingStopped?" Fishing":"")+(!trainerReleased?" Trainer":"")+(!slimeStopped?" Slime":"")+(!monkStopped?" Monk":"")+(!generalStopped?" General":"")+(!eatStopped?" Eat Food":"")+(!alarmStopped?" Alarme":"")+(!logoutStopped?" Deslogar Char":"")+"; owner mantido.");else if(!globalStopped)Log("STOP ALL: owner preservado — "+coordinatorError);else Log(hadWork?"STOP ALL: módulos parados e input liberado":"STOP ALL: estado parado confirmado.");RefreshAutomationStateUi();}
         GlobalHotkeyModifiers PhysicalModifiers(){GlobalHotkeyModifiers m=GlobalHotkeyModifiers.None;if((Native.GetAsyncKeyState(0x11)&0x8000)!=0)m|=GlobalHotkeyModifiers.Ctrl;if((Native.GetAsyncKeyState(0x12)&0x8000)!=0)m|=GlobalHotkeyModifiers.Alt;if((Native.GetAsyncKeyState(0x10)&0x8000)!=0)m|=GlobalHotkeyModifiers.Shift;if((Native.GetAsyncKeyState(0x5B)&0x8000)!=0||(Native.GetAsyncKeyState(0x5C)&0x8000)!=0)m|=GlobalHotkeyModifiers.Win;return m;}
         void GlobalHotkeyTriggered(GlobalHotkeyAction action){if(action==GlobalHotkeyAction.PushLoot){if(!editionGate.IsAllowed(LicenseModule.Tools)){Ui(delegate{if(pushLootStatus!=null)pushLootStatus.Text="Status: "+EditionGate.BlockMessage;Log("Push Loot: "+EditionGate.BlockMessage);RefreshAutomationStateUi();});return;}Profile profile=currentProfile;if(profile==null||profile.Tools==null||profile.Tools.PushLoot==null||!profile.Tools.PushLoot.Enabled){Ui(delegate{if(pushLootStatus!=null)pushLootStatus.Text="Status: Push Loot ignorado — checkbox desmarcada";RefreshAutomationStateUi();});return;}PushLootRequest request;string capturedError;if(!TryCreatePushLootRequestSnapshot(out request,out capturedError)){Ui(delegate{if(pushLootStatus!=null)pushLootStatus.Text="Status: "+capturedError;RefreshAutomationStateUi();});return;}Ui(delegate{StartPushLootCaptured(request);RefreshAutomationStateUi();});return;}Ui(delegate{if(action==GlobalHotkeyAction.StopAll)StopAllF12();else if(action==GlobalHotkeyAction.PauseExceptHeal){string error;if(!automationSupervisor.Toggle(out error))Log("Pause/retomar: "+error);RefreshAutomationStateUi();}});}
         void RefreshAutomationStateUi(){if(InvokeRequired){BeginInvoke(new Action(RefreshAutomationStateUi));return;}UpdateFishingControls();UpdateTrainerUi();UpdatePushLootUi();UpdateToolsUi();UpdateGeneralUiState();bool starts=StartsAllowed(LicenseModule.Trainer);if(slimeEnable!=null)slimeEnable.Enabled=starts;if(monkEnable!=null)monkEnable.Enabled=starts;if(slimeTest!=null)slimeTest.Enabled=starts&&profileActive&&!trainerRunning&&!trainerInput.IsRunning&&!slimeController.IsRunning&&!monkController.IsRunning;RefreshHotkeyUi();RefreshNavigationActivity();}
@@ -1632,16 +1600,16 @@ namespace UOPilotNew {
         string ShortError(string error){if(string.IsNullOrEmpty(error))return "erro desconhecido";return error.Length>100?error.Substring(0,100):error;}
         void Log(string x){if(debug==null)return;debug.AppendText(DateTime.Now.ToString("HH:mm:ss.fff")+" "+x+Environment.NewLine);}
         protected override void WndProc(ref Message m){if(m.Msg==Native.WM_HOTKEY&&globalHotkeyManager.HandleHotkey(m.WParam.ToInt32()))return;base.WndProc(ref m);}
-        protected override void OnFormClosing(FormClosingEventArgs e){StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();fishingController.Stop();StopEatFood("fechamento");StopAlarm("fechamento");StopAlarm2("fechamento");;StopSlime("fechamento");StopMonk("fechamento");StopTrainer("fechamento");StopGeneral("fechamento");base.OnFormClosing(e);}
+        protected override void OnFormClosing(FormClosingEventArgs e){StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();fishingController.Stop();StopEatFood("fechamento");StopAlarm("fechamento");StopLogout("fechamento");StopSlime("fechamento");StopMonk("fechamento");StopTrainer("fechamento");StopGeneral("fechamento");base.OnFormClosing(e);}
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(!finalDisposeStarted&&hotkeysLoaded&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(Handle,out error)&&error.Length>0)Log("Hotkeys: "+error);RefreshHotkeyUi();}}
         protected override void OnHandleDestroyed(EventArgs e){if(!finalDisposeStarted&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(IntPtr.Zero,true,out error)&&error.Length>0)Log("Hotkeys cleanup: "+error);RefreshHotkeyUi();}base.OnHandleDestroyed(e);}
-        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){            finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopProfileWatch();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();eatFoodController.Dispose();alarmController.Dispose();if(alarmStatusTimer!=null){alarmStatusTimer.Dispose();alarmStatusTimer=null;}alarm2Controller.Dispose();if(alarm2StatusTimer!=null){alarm2StatusTimer.Dispose();alarm2StatusTimer=null;}fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){            finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopProfileWatch();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();eatFoodController.Dispose();alarmController.Dispose();if(alarmStatusTimer!=null){alarmStatusTimer.Dispose();alarmStatusTimer=null;}logoutController.Dispose();if(logoutStatusTimer!=null){logoutStatusTimer.Dispose();logoutStatusTimer=null;}fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
         protected override void OnShown(EventArgs e){base.OnShown(e);if(master!=null){master.CheckedChanged+=MasterHealChanged;TableLayoutPanel line=master.Parent as TableLayoutPanel;if(line!=null){healStatus=line.GetControlFromPosition(1,0) as Label;if(healStatus!=null)healStatus.Text="Heal desativado";}}if(!string.IsNullOrEmpty(cfg.TargetTitle))Log("Configuração carregada; alvo persistido requer nova seleção explícita.");RequireLoginIfNeeded();}
         void MasterHealChanged(object sender,EventArgs e){if(loadingUi)return;if(!GuardHealStartToggle(master))return;masterEnabled=master.Checked;if(masterEnabled&&running)return;ReconcileHealState();}
         protected override void OnClosed(EventArgs e){hotkeyCaptureCoordinator.Dispose();StopPushLoot("fechamento");base.OnClosed(e);}
         bool IAutomationSupervisorHost.GeneralRunning{get{return generalController.IsRunning;}}bool IAutomationSupervisorHost.FishingRunning{get{return fishingController.IsRunning;}}bool IAutomationSupervisorHost.SlimeRunning{get{return slimeController.IsRunning;}}bool IAutomationSupervisorHost.MonkRunning{get{return monkController.IsRunning;}}bool[] IAutomationSupervisorHost.GeneralEnables{get{bool[] x=new bool[4];for(int i=0;i<4;i++)x[i]=generalEnable[i]!=null&&generalEnable[i].Checked;return x;}}
         IntPtr IAutomationSupervisorHost.TargetHwnd{get{return target;}}uint IAutomationSupervisorHost.TargetPid{get{return targetPid;}}string IAutomationSupervisorHost.ProfileName{get{return currentProfile==null?"":currentProfile.Name;}}long IAutomationSupervisorHost.Generation{get{return Interlocked.Read(ref generation);}}
-        bool IAutomationSupervisorHost.StopGeneralForPause(){return StopGeneralForPause();}bool IAutomationSupervisorHost.StopFishingForPause(){return StopFishingForPause();}bool IAutomationSupervisorHost.StopSlimeForPause(){return StopSlimeForPause();}bool IAutomationSupervisorHost.StopMonkForPause(){return StopMonkForPause();}        bool IAutomationSupervisorHost.StopTrainerForPause(){bool push=StopPushLoot("Pause exceto Heal");bool eat=StopEatFood("Pause exceto Heal");bool alarm=StopAlarm("Pause exceto Heal");bool alarm2=StopAlarm2("Pause exceto Heal");return StopTrainer("Pause exceto Heal")&&push&&eat&&alarm&&alarm2;}
+        bool IAutomationSupervisorHost.StopGeneralForPause(){return StopGeneralForPause();}bool IAutomationSupervisorHost.StopFishingForPause(){return StopFishingForPause();}bool IAutomationSupervisorHost.StopSlimeForPause(){return StopSlimeForPause();}bool IAutomationSupervisorHost.StopMonkForPause(){return StopMonkForPause();}        bool IAutomationSupervisorHost.StopTrainerForPause(){bool push=StopPushLoot("Pause exceto Heal");bool eat=StopEatFood("Pause exceto Heal");bool alarm=StopAlarm("Pause exceto Heal");bool logout=StopLogout("Pause exceto Heal");return StopTrainer("Pause exceto Heal")&&push&&eat&&alarm&&logout;}
         void IAutomationSupervisorHost.CloseOverlays(){if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();}
         bool IAutomationSupervisorHost.Validate(AutomationResumePlan p,out string error){error="";if(p==null||p.Hwnd!=target||p.Pid!=targetPid||p.Generation!=Interlocked.Read(ref generation)||currentProfile==null||!string.Equals(p.Profile,currentProfile.Name,StringComparison.Ordinal)){error="alvo/PID/perfil/geração mudou";return false;}return true;}
         bool IAutomationSupervisorHost.StartGeneralFromPause(AutomationResumePlan p){return StartGeneralFromPause(p);}bool IAutomationSupervisorHost.StartFishingFromPause(AutomationResumePlan p){return StartFishingFromPause(p);}bool IAutomationSupervisorHost.StartSlimeFromPause(AutomationResumePlan p){return StartSlimeFromPause(p);}bool IAutomationSupervisorHost.StartMonkFromPause(AutomationResumePlan p){return StartMonkFromPause(p);}bool IAutomationSupervisorHost.StopGeneralForRollback(){return StopGeneralForPause();}bool IAutomationSupervisorHost.StopFishingForRollback(){return StopFishingForPause();}bool IAutomationSupervisorHost.StopSlimeForRollback(){return StopSlimeForPause();}bool IAutomationSupervisorHost.StopMonkForRollback(){return StopMonkForPause();}

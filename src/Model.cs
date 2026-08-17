@@ -87,22 +87,16 @@ namespace UOPilotNew {
         public bool AlarmEnabled;
         public int AlarmSensitivity=2;
         public int AlarmCooldownMs=2000;
-        // Alarme 2 (janela avulsa): mesma lógica do Alarme, mas a janela é
-        // escolhida explicitamente pelo usuário (não precisa ser o alvo anexado).
-        // A região é normalizada contra o cliente da janela escolhida.
-        public NormalizedClientRectangle Alarm2Region=new NormalizedClientRectangle();
-        public bool Alarm2Enabled;
-        public int Alarm2Sensitivity=2;
-        public int Alarm2CooldownMs=2000;
-        // Alarme 2 usa reconhecimento calibrado (igual ao Monk): o usuário
-        // captura um alvo (linha N da Battle List) e o alarme dispara quando
-        // aquele alvo específico aparece.
-        public MonkCalibration Alarm2Calibration=new MonkCalibration();
-        // Alarme 3 removido (usava Python/pyautogui; decisão do usuário 2026-08-15).
-        // Deslogar Char: quando o alarme correspondente disparar, envia Ctrl+L
-        // para a janela alvo (opcional, ativado por checkbox na UI).
-        public bool AlarmLogout;
-        public bool Alarm2Logout;
+        // Alarme 2 removido (decisão do usuário 2026-08-16): a função "Alarme 2
+        // (janela + battle)" foi excluída. Elementos antigos desserializam com
+        // segurança (XmlSerializer ignora tags desconhecidas).
+        // Deslogar Char: função INDIVIDUAL. Mesma lógica do Alarme (detecção de
+        // mudança na região), mas quando detecta, envia Ctrl+L UMA vez, para e
+        // desativa a própria checkbox. O usuário pode reativar depois.
+        public NormalizedClientRectangle LogoutRegion=new NormalizedClientRectangle();
+        public bool LogoutEnabled;
+        public int LogoutSensitivity=2;
+        public int LogoutCooldownMs=2000;
         // Trava Mira removida (decisão do usuário 2026-08-15): AimLockItemPoint e
         // AimLockEnabled foram removidos; configs antigas desserializam com segurança.
         public void Normalize(){
@@ -114,10 +108,9 @@ namespace UOPilotNew {
             if(AlarmRegion==null)AlarmRegion=new NormalizedClientRectangle();AlarmRegion.Normalize();
             if(AlarmSensitivity<1)AlarmSensitivity=1;if(AlarmSensitivity>10)AlarmSensitivity=10;
             if(AlarmCooldownMs<200)AlarmCooldownMs=200;if(AlarmCooldownMs>60000)AlarmCooldownMs=60000;
-            if(Alarm2Region==null)Alarm2Region=new NormalizedClientRectangle();Alarm2Region.Normalize();
-            if(Alarm2Sensitivity<1)Alarm2Sensitivity=1;if(Alarm2Sensitivity>10)Alarm2Sensitivity=10;
-            if(Alarm2CooldownMs<200)Alarm2CooldownMs=200;if(Alarm2CooldownMs>60000)Alarm2CooldownMs=60000;
-            if(Alarm2Calibration==null)Alarm2Calibration=new MonkCalibration();Alarm2Calibration.Normalize();
+            if(LogoutRegion==null)LogoutRegion=new NormalizedClientRectangle();LogoutRegion.Normalize();
+            if(LogoutSensitivity<1)LogoutSensitivity=1;if(LogoutSensitivity>10)LogoutSensitivity=10;
+            if(LogoutCooldownMs<200)LogoutCooldownMs=200;if(LogoutCooldownMs>60000)LogoutCooldownMs=60000;
         }
     }
     public class PushLootSettings {
