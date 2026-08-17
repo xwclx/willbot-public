@@ -127,12 +127,15 @@ class MainFormSecuritySmoke {
         Label[] notices=(Label[])main.GetField("editionNotices",hidden).GetValue(form);Need(notices!=null&&notices.Length==7,"editionNotices ausente");
         MethodInfo selectPage=main.GetMethod("SelectContentForSmoke",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);
         for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(notices[i]!=null&&notices[i].Visible&&notices[i].Text.IndexOf("Bloqueado na versão gratuita",StringComparison.Ordinal)>=0,"aviso de bloqueio ausente na página "+i);else Need(notices[i]==null||!notices[i].Visible,"página livre "+i+" não deve exibir aviso de bloqueio");}
-        // ---- Botão "Ativar chave" nas páginas bloqueadas (integração KeyAuth UI) ----
+        // ---- Botão "Entrar / Criar conta" nas páginas bloqueadas (acesso por login) ----
         FieldInfo activateField=main.GetField("activateButtons",hidden);Need(activateField!=null,"activateButtons ausente");
         Button[] activateButtons=(Button[])activateField.GetValue(form);Need(activateButtons!=null&&activateButtons.Length==7,"activateButtons ausente");
-        MethodInfo activateAction=main.GetMethod("ActivateLicenseFromUi",hidden);Need(activateAction!=null,"ActivateLicenseFromUi ausente");
-        activateAction.Invoke(form,null); // provider fake: no-op sem gate, não pode travar/crashar
-        for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(activateButtons[i]!=null&&activateButtons[i].Visible&&activateButtons[i].Text.IndexOf("Ativar chave",StringComparison.OrdinalIgnoreCase)>=0,"botão Ativar chave ausente na página "+i);else Need(activateButtons[i]==null||!activateButtons[i].Visible,"página livre "+i+" não deve exibir botão Ativar chave");}
+        MethodInfo activateAction=main.GetMethod("UpgradeLicenseFromUi",hidden);Need(activateAction!=null,"UpgradeLicenseFromUi ausente");
+        // Ativação por chave SOLTA (ActivationForm) não deve mais ser o fluxo:
+        // o acesso é somente por conta. ActivationForm ainda existe (legado),
+        // mas a UI não oferece "Ativar com chave" sem login.
+        Type upgradeType=app.GetType("UOPilotNew.UpgradeForm",true);Need(upgradeType!=null,"UpgradeForm ausente (upgrade Premium na conta)");
+        for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(activateButtons[i]!=null&&activateButtons[i].Visible&&activateButtons[i].Text.IndexOf("Entrar / Criar conta",StringComparison.OrdinalIgnoreCase)>=0,"botão Entrar/Criar conta ausente na página "+i);else Need(activateButtons[i]==null||!activateButtons[i].Visible,"página livre "+i+" não deve exibir botão de conta");}
         // ---- Conta Willbot: LoginForm alcançável + caminhos Entrar/Criar conta ----
         Type loginType=app.GetType("UOPilotNew.LoginForm",true);Need(loginType!=null,"LoginForm ausente");
         Need(loginType.GetField("loginButton",hidden)!=null,"LoginForm sem botão Entrar");
@@ -283,7 +286,7 @@ class MainFormSecuritySmoke {
         main.GetMethod("ApplyEditionUi",hidden).Invoke(form,null);main.GetMethod("RefreshAutomationStateUi",hidden).Invoke(form,null);Application.DoEvents();
         Need(gate.GetType().GetProperty("Edition").GetValue(gate,null).ToString()=="Premium","fake deveria estar Premium");
         selectPage.Invoke(form,new object[]{1});Application.DoEvents();
-        Need(activateButtons[1]!=null&&!activateButtons[1].Visible,"botão Ativar chave deve sumir na versão Premium");
+        Need(activateButtons[1]!=null&&!activateButtons[1].Visible,"botão Entrar/Criar conta deve sumir na versão Premium");
         Need(master.Enabled,"Heal master deve reabilitar na versão Premium");
         Need(HasText(pages[3],"Selecionar Battle List"),"Trainer deve continuar mostrando a UI reativada na versão Premium");
         Need(((CheckBox)main.GetField("fishingEnable",hidden).GetValue(form)).Enabled&&fishingStart.Enabled,"Fishing deve reabilitar na versão Premium (perfil ativo)");

@@ -33,6 +33,10 @@ namespace UOPilotNew {
         // mensagens do desenvolvedor: o valor da variável é exibido como aviso
         // no app. Requer init (sessionid) e o varid cadastrado no painel.
         LicencaResult FetchGlobalVariable(string varId);
+        // Upgrade de conta (type=upgrade): dá ao usuário JÁ LOGADO a subscrição
+        // premium equivalente à chave. Requer a sessão e o username (e-mail) da
+        // conta logada. Nunca substitui a sessão de conta.
+        LicencaResult UpgradeAccount(string sessionId, string username, string key, string hwid);
     }
 
     // Cliente mínimo da API KeyAuth (keyauth.win/api/1.3/) em C#5/.NET4, sem
@@ -159,6 +163,27 @@ namespace UOPilotNew {
             }
         }
 
+        // Upgrade de conta (type=upgrade): atribui a subscrição premium da chave
+        // ao usuário já logado. Usa o sessionid da CONTA (não o do init) e o
+        // username (e-mail). O endpoint também roda um init por baixo; a sessão
+        // de conta continua sendo a do cache. Falhas de rede -> NetworkFailure.
+        public LicencaResult UpgradeAccount(string sessionId, string username, string key, string hwid) {
+            try {
+                SetTls12();
+                if (MissingConfig) return NotConfigured("Licença não configurada");
+                if (string.IsNullOrEmpty(sessionId) || string.IsNullOrEmpty(username) || string.IsNullOrEmpty(key)) return NetworkFailure();
+                string initSession = DoInit();
+                if (initSession.Length == 0) return NetworkFailure();
+                string body = BuildUpgradeBody(sessionId, username, key, hwid);
+                string response = Post(Endpoint, body);
+                return ParseAuthResponse(response, false);
+            } catch (WebException) {
+                return NetworkFailure();
+            } catch (Exception) {
+                return NetworkFailure();
+            }
+        }
+
         // Configuração ausente: OwnerId/AppName vazios.
         static bool MissingConfig {
             get { return string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName); }
@@ -243,6 +268,14 @@ namespace UOPilotNew {
 
         static string BuildGlobalVariableBody(string sessionId, string varId) {
             return "type=var&varid=" + UrlEncode(varId) +
+                   "&sessionid=" + UrlEncode(sessionId) +
+                   "&name=" + UrlEncode(LicenseConfig.AppName) +
+                   "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+        }
+
+        static string BuildUpgradeBody(string sessionId, string username, string key, string hwid) {
+            return "type=upgrade&username=" + UrlEncode(username) +
+                   "&key=" + UrlEncode(key) +
                    "&sessionid=" + UrlEncode(sessionId) +
                    "&name=" + UrlEncode(LicenseConfig.AppName) +
                    "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);

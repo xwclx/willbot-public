@@ -351,6 +351,51 @@ no momento" — as outras 3 melhorias ja funcionam normalmente.
   arquivo de licenca extra (chaves FREE embutidas); o runtime e criado
   automaticamente uma pasta acima do exe.
 
+## Acesso somente por login (v1.2, 2026-08-17)
+
+Decisao do dono: o programa e acessado **somente por login** (conta por
+e-mail/senha), independente de Free ou Premium. **Nao existe mais ativacao por
+chave sem login** (evita problemas futuros de revogacao/controle).
+
+### Fluxo
+
+1. Abrir o app -> **login obrigatorio** (`RequireLoginIfNeeded`, ja ativo):
+   - Criar conta: o app usa o PACOTE de chaves FREE embutidas automaticamente
+     (cliente so digita e-mail+senha) -> conta Free logada.
+   - Entrar: e-mail + senha -> conta logada (Free ou Premium, conforme o
+     servidor).
+2. **ATIVAR** (faixa operacional) -> abre `UpgradeForm` (cola a chave Premium)
+   -> o app faz o **upgrade da conta** via endpoint `type=upgrade` -> a conta
+   vira Premium e ganha os dias. Nunca ativa por chave sem login.
+
+### Codigo (v1.2)
+
+- `src/LicenseClient.cs`: `ILicenseServer.UpgradeAccount(sessionId, username,
+  key, hwid)` + `KeyAuthClient.UpgradeAccount` (type=upgrade) +
+  `BuildUpgradeBody`.
+- `src/LicenseGate.cs`: `TryUpgradeAccount(key, out message)` — **exige conta
+  logada** (`AuthMode=account`); atualiza subscricao/expiry no cache PRESERVANDO
+  a sessao de conta. `TryActivate` (chave solta) permanece no backend (usado
+  por testes/legado) mas NAO e exposto na UI.
+- `src/UpgradeForm.cs` (novo): janela de upgrade do Premium na conta.
+- `src/MainForm.cs`: botao **ATIVAR** -> `UpgradeLicenseFromUi()`; botao das
+  paginas bloqueadas vira **"Entrar / Criar conta"** (removeu "Ativar com
+  chave"); `UpdateLicenseAreaUi` mantem ATIVAR sempre visivel (BUY NOW so sem
+  Premium).
+- `build.ps1`: adiciona `UpgradeForm.cs` a compilacao.
+- `tests/LicenseSmoke.cs`: `FakeServer.UpgradeAccount` + caso 56
+  (`TryUpgradeAccount` recusa sem conta; upgrade com conta vira Premium).
+- `tests/MainFormSecuritySmoke.cs`: valida botao "Entrar / Criar conta" +
+  `UpgradeForm`.
+
+### Pendencias do modelo "so login"
+
+- Criar a subscricao **PREMIUM** no painel KeyAuth (e gerar chaves premium para
+  vender). O upgrade (`type=upgrade`) precisa que a chave pertenca a uma
+  subscricao configurada.
+- Revisar a mensagem do botao ATIVAR quando nao ha conta logada (ja avisa para
+  entrar/criar conta primeiro).
+
 ## Pendencias manuais nao bloqueantes
 
 - Revisar visualmente em DPI fisico de 125% e 150%.

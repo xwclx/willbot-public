@@ -335,7 +335,7 @@ namespace UOPilotNew {
              Panel profilePanel=new Panel();profilePanel.Dock=DockStyle.Fill;profileCombo=new ComboBox();profileCombo.DropDownStyle=ComboBoxStyle.DropDownList;profileCombo.Dock=DockStyle.Fill;profileCombo.Margin=new Padding(2,9,2,9);profileCombo.AccessibleName="Seletor de perfil";profileCombo.SelectedIndexChanged+=ProfileComboChanged;pinIndicator=new Label();pinIndicator.Text="◆";pinIndicator.Dock=DockStyle.Right;pinIndicator.Width=16;pinIndicator.TextAlign=ContentAlignment.MiddleCenter;pinIndicator.ForeColor=Color.FromArgb(214,169,54);pinIndicator.Visible=cfg.AlwaysOnTop;profileDelete=new ClassicButton();profileDelete.Text="✕";profileDelete.Dock=DockStyle.Right;profileDelete.Width=26;profileDelete.Margin=new Padding(2,7,4,7);profileDelete.AccessibleName="Excluir perfil";profileDelete.Click+=ProfileDeleteClicked;shellTooltip.SetToolTip(profileDelete,"Excluir o perfil atual");profilePanel.Controls.Add(profileCombo);profilePanel.Controls.Add(pinIndicator);profilePanel.Controls.Add(profileDelete);headerGrid.Controls.Add(profilePanel,2,0);PopulateProfileCombo();Button menu=new ClassicMenuButton();menu.Dock=DockStyle.Fill;menu.Margin=new Padding(2,5,3,5);ContextMenu menuItems=new ContextMenu();MenuItem top=new MenuItem("Manter na frente");top.Checked=cfg.AlwaysOnTop;top.Click+=delegate{string topError;if(!SetAlwaysOnTopTransactional(!cfg.AlwaysOnTop,top,out topError))Log("Falha ao salvar Manter na frente: "+topError);};menuItems.MenuItems.Add(top);string[] actionNames={"Configurações","Ajuda","Mensagens"};for(int i=0;i<actionNames.Length;i++){MenuItem item=new MenuItem(actionNames[i]);item.Click+=delegate(object sender,EventArgs e){MenuItem menuItem=(MenuItem)sender;if(menuItem.Text=="Mensagens")OpenAnnouncementFromMenu();else if(menuItem.Text=="Ajuda")ShowHelp();else Log(menuItem.Text+" — em projeto");};menuItems.MenuItems.Add(item);}accountMenuLogoutItem=new MenuItem("Sair da conta");accountMenuLogoutItem.Click+=delegate{LogoutAccountFromUi();};menuItems.MenuItems.Add(accountMenuLogoutItem);menu.Click+=delegate{menuItems.Show(menu,new Point(0,menu.Height));};headerGrid.Controls.Add(menu,3,0);header.Controls.Add(headerGrid);shell.Controls.Add(header,0,0);
 
             operationalStrip=new ClassicBevelPanel();operationalStrip.Dock=DockStyle.Fill;operationalStrip.Margin=Padding.Empty;TableLayoutPanel stripGrid=Grid(2,4);stripGrid.Dock=DockStyle.Fill;stripGrid.Padding=new Padding(7,4,7,4);stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));stripGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,20));stripGrid.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
-            TableLayoutPanel hpLine=Grid(2,1);hpLine.Dock=DockStyle.Fill;hpLine.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));hpLine.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,62));hpLine.RowStyles.Add(new RowStyle(SizeType.Absolute,20));hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);hpState.AutoEllipsis=true;hpLine.Controls.Add(hpState,0,0);detectBarsButton=new ClassicButton();detectBarsButton.Text="Detectar";detectBarsButton.Dock=DockStyle.Fill;detectBarsButton.Margin=new Padding(4,1,0,1);detectBarsButton.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);detectBarsButton.AccessibleName="Detectar barras";detectBarsButton.Click+=delegate{DetectBars();};shellTooltip.SetToolTip(detectBarsButton,"Detectar barras de vida e mana automaticamente");hpLine.Controls.Add(detectBarsButton,1,0);stripGrid.Controls.Add(hpLine,0,0);stopAllNow=new ClassicButton();stopAllNow.Text="STOP ALL";stopAllNow.Dock=DockStyle.Fill;stopAllNow.Margin=new Padding(6,2,0,2);stopAllNow.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);stopAllNow.ForeColor=Color.White;stopAllNow.BackColor=Color.FromArgb(160,26,26);stopAllNow.FlatStyle=FlatStyle.Flat;stopAllNow.FlatAppearance.BorderColor=Color.FromArgb(210,80,80);stopAllNow.FlatAppearance.MouseOverBackColor=Color.FromArgb(200,40,40);stopAllNow.AccessibleName="STOP ALL emergência";stopAllNow.Click+=delegate{StopAllF12();};stripGrid.Controls.Add(stopAllNow,1,0);            buyNowButton=new ClassicButton();buyNowButton.Text="BUY NOW";buyNowButton.Dock=DockStyle.Fill;buyNowButton.Margin=new Padding(6,1,0,1);buyNowButton.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);buyNowButton.BackColor=Color.FromArgb(41,121,255);buyNowButton.ForeColor=Color.White;buyNowButton.FlatStyle=FlatStyle.Flat;buyNowButton.FlatAppearance.BorderColor=Color.FromArgb(70,150,255);buyNowButton.AccessibleName="Comprar Willbot Premium";buyNowButton.Click+=delegate{OpenWillbotShop();};shellTooltip.SetToolTip(buyNowButton,"Comprar Willbot Premium em willbot.shop");stripGrid.Controls.Add(buyNowButton,1,1);activateStripButton=new ClassicButton();activateStripButton.Text="ATIVAR";activateStripButton.Dock=DockStyle.Fill;activateStripButton.Margin=new Padding(6,1,0,1);activateStripButton.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);activateStripButton.AccessibleName="Ativar licença";activateStripButton.Click+=delegate{ActivateLicenseFromUi();};shellTooltip.SetToolTip(activateStripButton,"Ativar/renovar a assinatura Willbot Premium");stripGrid.Controls.Add(activateStripButton,1,2);licenseExpiryLabel=new Label();licenseExpiryLabel.Dock=DockStyle.Fill;licenseExpiryLabel.TextAlign=ContentAlignment.MiddleLeft;licenseExpiryLabel.AutoEllipsis=true;licenseExpiryLabel.ForeColor=Color.FromArgb(143,209,127);licenseExpiryLabel.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);licenseExpiryLabel.AccessibleName="Expiração da licença";licenseExpiryLabel.Text="";stripGrid.Controls.Add(licenseExpiryLabel,1,3);            mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleLeft;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);mpState.AutoEllipsis=true;stripGrid.Controls.Add(mpState,0,1);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,3);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);
+            TableLayoutPanel hpLine=Grid(2,1);hpLine.Dock=DockStyle.Fill;hpLine.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));hpLine.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,62));hpLine.RowStyles.Add(new RowStyle(SizeType.Absolute,20));hpState=new Label();hpState.Text="HP —";hpState.Dock=DockStyle.Fill;hpState.TextAlign=ContentAlignment.MiddleLeft;hpState.ForeColor=Color.FromArgb(255,138,132);hpState.Font=new Font(Font,FontStyle.Bold);hpState.AutoEllipsis=true;hpLine.Controls.Add(hpState,0,0);detectBarsButton=new ClassicButton();detectBarsButton.Text="Detectar";detectBarsButton.Dock=DockStyle.Fill;detectBarsButton.Margin=new Padding(4,1,0,1);detectBarsButton.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);detectBarsButton.AccessibleName="Detectar barras";detectBarsButton.Click+=delegate{DetectBars();};shellTooltip.SetToolTip(detectBarsButton,"Detectar barras de vida e mana automaticamente");hpLine.Controls.Add(detectBarsButton,1,0);stripGrid.Controls.Add(hpLine,0,0);stopAllNow=new ClassicButton();stopAllNow.Text="STOP ALL";stopAllNow.Dock=DockStyle.Fill;stopAllNow.Margin=new Padding(6,2,0,2);stopAllNow.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);stopAllNow.ForeColor=Color.White;stopAllNow.BackColor=Color.FromArgb(160,26,26);stopAllNow.FlatStyle=FlatStyle.Flat;stopAllNow.FlatAppearance.BorderColor=Color.FromArgb(210,80,80);stopAllNow.FlatAppearance.MouseOverBackColor=Color.FromArgb(200,40,40);stopAllNow.AccessibleName="STOP ALL emergência";stopAllNow.Click+=delegate{StopAllF12();};stripGrid.Controls.Add(stopAllNow,1,0);            buyNowButton=new ClassicButton();buyNowButton.Text="BUY NOW";buyNowButton.Dock=DockStyle.Fill;buyNowButton.Margin=new Padding(6,1,0,1);buyNowButton.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);buyNowButton.BackColor=Color.FromArgb(41,121,255);buyNowButton.ForeColor=Color.White;buyNowButton.FlatStyle=FlatStyle.Flat;buyNowButton.FlatAppearance.BorderColor=Color.FromArgb(70,150,255);buyNowButton.AccessibleName="Comprar Willbot Premium";buyNowButton.Click+=delegate{OpenWillbotShop();};shellTooltip.SetToolTip(buyNowButton,"Comprar Willbot Premium em willbot.shop");stripGrid.Controls.Add(buyNowButton,1,1);activateStripButton=new ClassicButton();activateStripButton.Text="ATIVAR";activateStripButton.Dock=DockStyle.Fill;activateStripButton.Margin=new Padding(6,1,0,1);activateStripButton.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);activateStripButton.AccessibleName="Ativar licença";activateStripButton.Click+=delegate{UpgradeLicenseFromUi();};shellTooltip.SetToolTip(activateStripButton,"Ativar o Premium na sua conta (requer login)");stripGrid.Controls.Add(activateStripButton,1,2);licenseExpiryLabel=new Label();licenseExpiryLabel.Dock=DockStyle.Fill;licenseExpiryLabel.TextAlign=ContentAlignment.MiddleLeft;licenseExpiryLabel.AutoEllipsis=true;licenseExpiryLabel.ForeColor=Color.FromArgb(143,209,127);licenseExpiryLabel.Font=new Font(Font.FontFamily,7.5f,FontStyle.Bold);licenseExpiryLabel.AccessibleName="Expiração da licença";licenseExpiryLabel.Text="";stripGrid.Controls.Add(licenseExpiryLabel,1,3);            mpState=new Label();mpState.Text="MP —";mpState.Dock=DockStyle.Fill;mpState.TextAlign=ContentAlignment.MiddleLeft;mpState.ForeColor=Color.FromArgb(143,184,255);mpState.Font=new Font(Font,FontStyle.Bold);mpState.AutoEllipsis=true;stripGrid.Controls.Add(mpState,0,1);Label attachLabel=new Label();attachLabel.Text="Cliente / janela anexada";attachLabel.Dock=DockStyle.Fill;attachLabel.TextAlign=ContentAlignment.MiddleLeft;stripGrid.Controls.Add(attachLabel,0,2);attachCombo=new ComboBox();attachCombo.DropDownStyle=ComboBoxStyle.DropDownList;attachCombo.Dock=DockStyle.Fill;attachCombo.Margin=new Padding(0,2,0,2);attachCombo.DropDown+=delegate{PopulateAttachCombo();};attachCombo.SelectedIndexChanged+=AttachComboChanged;stripGrid.Controls.Add(attachCombo,0,3);operationalStrip.Controls.Add(stripGrid);shell.Controls.Add(operationalStrip,0,1);
 
             TableLayoutPanel navigation=Grid(7,1);navigation.Name="navigationBar";navigation.Dock=DockStyle.Top;navigation.Height=46;navigation.Padding=new Padding(5,3,5,3);navigation.Margin=Padding.Empty;for(int i=0;i<7;i++){navigation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/7));ClassicNavButton nav=new ClassicNavButton();nav.Name="nav"+navigationNames[i].Replace(" ","");nav.GlyphIndex=i;nav.Tag=i;nav.Dock=DockStyle.Fill;nav.Margin=new Padding(1,0,1,0);nav.AccessibleName=navigationNames[i];nav.Click+=NavigationClick;shellTooltip.SetToolTip(nav,navigationNames[i]);navigationButtons[i]=nav;navigation.Controls.Add(nav,i,0);}shell.Controls.Add(navigation,0,2);
             workspace=new Panel();workspace.Dock=DockStyle.Fill;workspace.Margin=Padding.Empty;workspace.BackColor=Color.FromArgb(36,35,31);contentHost=new ClassicBevelPanel();contentHost.Dock=DockStyle.Fill;contentHost.Padding=new Padding(3);workspace.Controls.Add(contentHost);shell.Controls.Add(workspace,0,3);
@@ -436,15 +436,19 @@ namespace UOPilotNew {
         void UpdateLicenseAreaUi(){
             if(buyNowButton==null||activateStripButton==null||licenseExpiryLabel==null)return;
             bool premium=editionGate!=null&&editionGate.IsPremium;
+            // BUY NOW: só para quem não tem Premium ativo.
+            buyNowButton.Visible=!premium;
+            // ATIVAR (upgrade na conta): sempre visível — o acesso é por conta.
+            activateStripButton.Visible=true;
             if(premium){
-                buyNowButton.Visible=false;activateStripButton.Visible=false;licenseExpiryLabel.Visible=true;
+                licenseExpiryLabel.Visible=true;
                 if(licenseProvider!=null&&licenseProvider.Gate.ExpiryUtc.HasValue){
                     licenseExpiryLabel.Text=licenseProvider.Gate.ExpiryUtc.Value.Ticks==LicenseGate.LifetimeExpiryTicks?"Lifetime":"Expira "+licenseProvider.Gate.ExpiryUtc.Value.ToLocalTime().ToString("dd/MM/yyyy");
                 }else{
                     licenseExpiryLabel.Text="Premium ativa";
                 }
             }else{
-                buyNowButton.Visible=true;activateStripButton.Visible=true;licenseExpiryLabel.Visible=false;
+                licenseExpiryLabel.Visible=false;
             }
         }
         void AddEditionNotice(int index){
@@ -457,18 +461,17 @@ namespace UOPilotNew {
             // no topo e o botão logo abaixo (último adicionado fica na borda).
             if(activate==null&&page!=null){
                 activate=new ClassicButton();
-                activate.Text="Ativar chave";
+                activate.Text="Entrar / Criar conta";
                 activate.Dock=DockStyle.Top;
                 activate.Height=28;
                 activate.Margin=new Padding(8,2,8,2);
-                activate.AccessibleName="Ativar chave";
+                activate.AccessibleName="Entrar ou criar conta";
                 ContextMenu activateMenu=new ContextMenu();
                 MenuItem loginItem=new MenuItem("Entrar com e-mail e senha");loginItem.Click+=delegate{OpenAccountLogin();};
                 MenuItem createItem=new MenuItem("Criar conta");createItem.Click+=delegate{OpenAccountRegister();};
-                MenuItem keyItem=new MenuItem("Ativar com chave");keyItem.Click+=delegate{ActivateLicenseFromUi();};
-                activateMenu.MenuItems.Add(loginItem);activateMenu.MenuItems.Add(createItem);activateMenu.MenuItems.Add(keyItem);
+                activateMenu.MenuItems.Add(loginItem);activateMenu.MenuItems.Add(createItem);
                 activate.Click+=delegate{activateMenu.Show(activate,new Point(0,activate.Height));};
-                if(shellTooltip!=null)shellTooltip.SetToolTip(activate,"Entrar com conta ou ativar/renovar a assinatura Willbot Premium");
+                if(shellTooltip!=null)shellTooltip.SetToolTip(activate,"Entrar ou criar conta — o acesso é sempre por login");
                 page.Controls.Add(activate);
                 activateButtons[index]=activate;
             }
@@ -504,6 +507,27 @@ namespace UOPilotNew {
                     RefreshUi();
                     LogLicenseStatus();
                     Log("Premium ativado. Módulos bloqueados liberados.");
+                }
+            }
+        }
+        // Upgrade do Premium NA CONTA logada (botão ATIVAR da faixa). O fluxo é
+        // sempre via conta: criar/entrar (free) e depois upgrade com a chave.
+        void UpgradeLicenseFromUi(){
+            if(licenseProvider==null)return;
+            LicenseGate gate=licenseProvider.Gate;
+            if(!gate.HasAccountSession){
+                MessageBox.Show("Você precisa estar logado na conta para ativar o Premium.\n\nUse o menu de 3 pontos ou o botão acima para entrar/criar conta primeiro.","Acesso por conta",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return;
+            }
+            using(UpgradeForm form=new UpgradeForm(gate)){
+                DialogResult result=form.ShowDialog(this);
+                if(result==DialogResult.OK){
+                    licenseProvider.Refresh();
+                    ApplyEditionUi();
+                    RefreshAutomationStateUi();
+                    RefreshUi();
+                    LogLicenseStatus();
+                    Log("Premium ativado na conta. Módulos bloqueados liberados.");
                 }
             }
         }

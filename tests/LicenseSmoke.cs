@@ -95,6 +95,24 @@ class LicenseSmoke {
             r.Message = GlobalVariableMessage;
             return r;
         }
+        // UpgradeAccount (upgrade do Premium na conta logada): captura a chave e
+        // o username; devolve sucesso com a subscrição configurada.
+        public bool UpgradeSuccess = true;
+        public string UpgradeKey;
+        public string UpgradeUsername;
+        public string UpgradeSessionId;
+        public LicencaResult UpgradeAccount(string sessionId, string username, string key, string hwid) {
+            UpgradeSessionId = sessionId;
+            UpgradeUsername = username;
+            UpgradeKey = key;
+            LicencaResult r = default(LicencaResult);
+            r.Success = UpgradeSuccess;
+            r.Message = UpgradeSuccess ? "Premium ativado" : "Chave inválida";
+            r.ExpiryUtc = Expiry;
+            r.SubscriptionName = SubscriptionName;
+            r.SubscriptionLevel = SubscriptionLevel;
+            return r;
+        }
         LicencaResult MakeResult() {
             LicencaResult r = default(LicencaResult);
             r.Success = Success;
@@ -1126,6 +1144,34 @@ class LicenseSmoke {
                 Need(g55b.FetchAnnouncement() == "", "FetchAnnouncement com success=false -> vazio");
                 LicenseConfig.MessageVarId = oldVarId;
                 Console.WriteLine("[OK] FetchAnnouncement: vazio sem varid; mensagem com varid; vazio sem sucesso");
+            }
+
+            // 56) TryUpgradeAccount (upgrade do Premium NA CONTA): exige conta
+            // logada (AuthMode=account); sem conta -> recusa. Com conta, faz o
+            // upgrade e atualiza a subscrição/expiry preservando a sessão.
+            {
+                LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
+                LicenseConfig.MessageVarId = "";
+                server.UpgradeSuccess = true;
+                // Sem conta logada (modo key) -> recusa.
+                store.Data = new LicenseCacheData { AuthMode = "key", Hwid = "hwid1", Email = "", SessionId = "" };
+                LicenseGate g56 = new LicenseGate(server, hwid, store, clock.Now);
+                string msg56;
+                Need(!g56.TryUpgradeAccount("PREMIUM-1", out msg56),
+                     "upgrade sem conta logada deveria recusar: " + msg56);
+                // Conta logada (free) -> upgrade OK.
+                store.Data = AccountCache("hwid1", DateTime.UtcNow, DateTime.UtcNow, "cliente@x.com", "sess-56");
+                server.Expiry = DateTime.UtcNow.AddDays(30);
+                server.SubscriptionName = "MENSAL"; server.SubscriptionLevel = 2;
+                Need(g56.TryUpgradeAccount("PREMIUM-1", out msg56),
+                     "upgrade com conta logada deveria funcionar: " + msg56);
+                Need(server.UpgradeKey == "PREMIUM-1", "server recebeu a chave no upgrade");
+                Need(server.UpgradeUsername == "cliente@x.com", "server recebeu o username (e-mail) no upgrade");
+                Need(server.UpgradeSessionId == "sess-56", "server recebeu a sessao de conta no upgrade");
+                Need(g56.IsPremium, "apos upgrade a conta deveria ser Premium");
+                Need(store.Data != null && store.Data.AuthMode == "account", "upgrade preserva AuthMode=account");
+                Need(store.Data != null && store.Data.Email == "cliente@x.com", "upgrade preserva o e-mail da conta");
+                Console.WriteLine("[OK] TryUpgradeAccount: recusa sem conta; upgrade com conta mantem sessao e vira Premium");
             }
 
             Console.WriteLine("LICENSE SMOKE OK");

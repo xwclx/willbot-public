@@ -236,15 +236,8 @@ namespace UOPilotNew {
                 return false;
             }
             if (result.Success) {
-                // O expiry da KeyAuth é unix epoch (UTC); interpretamos o valor
-                // como UTC pelo Ticks, independente do Kind do servidor. Para o
-                // tier FREE um expiry ausente/0/muito pequeno vira LIFETIME
-                // (sentinel); para subscrição paga isso é fail-closed (recusa).
                 long expiryTicks;
                 if (!TryResolveExpiry(IsFreeTierName(result.SubscriptionName), result.ExpiryUtc, out expiryTicks)) {
-                    // Resposta "válida" sem expiry real (ausente/0/muito pequeno)
-                    // em subscrição PAGA: falha fechada. NUNCA concede 1 ano
-                    // (fail-open). Não salva cache, não concede Premium.
                     State = LicenseState.NotActivated;
                     ExpiryUtc = null;
                     message = "Resposta inválida do servidor — tente novamente";
@@ -258,11 +251,6 @@ namespace UOPilotNew {
                 data.LastContactTicks = now.Ticks;
                 data.SubscriptionName = result.SubscriptionName;
                 data.SubscriptionLevel = result.SubscriptionLevel;
-                // Prioridade Premium: ativar uma chave FREE (tier gratuito) NUNCA
-                // pode substituir uma licença Premium vigente. A chave paga vale
-                // mais; uma chave gratuita só entra quando não há premium ativo.
-                // Chave gratuita também respeita a regra de UMA licença gratuita
-                // por máquina (mesma flag do cadastro de conta free).
                 if (IsFreeTierName(result.SubscriptionName)) {
                     if (IsAuthenticated && !IsFreeTier) {
                         message = "Você já possui uma licença Premium ativa. A chave gratuita não pode substituí-la — use a chave premium ou remova a licença atual antes de ativar uma chave gratuita.";
@@ -283,6 +271,80 @@ namespace UOPilotNew {
             State = LicenseState.NotActivated;
             ExpiryUtc = null;
             message = string.IsNullOrEmpty(result.Message) ? "Falha na ativação da chave" : result.Message;
+            return false;
+        }
+
+        // Upgrade da conta (SOMENTE com conta logada): dá ao usuário logado a
+        // subscrição premium da chave via endpoint type=upgrade. Exige uma
+        // sessão de conta (AuthMode=account). NUNCA ativa por chave sem login —
+        // o fluxo é: criar/entrar na conta (free) -> upgrade com chave.
+        public bool TryUpgradeAccount(string key, out string message) {
+            message = "";
+            if (string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName)) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            if (string.IsNullOrEmpty(key)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Informe a chave de assinatura";
+                return false;
+            }
+            // Só com CONTA logada.
+            LicenseCacheData cache = store.Load();
+            if (cache == null || !string.Equals(cache.AuthMode, "account", StringComparison.OrdinalIgnoreCase)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Você precisa estar logado na conta para ativar o Premium";
+                return false;
+            }
+            if (string.IsNullOrEmpty(cache.SessionId) || string.IsNullOrEmpty(cache.Email)) {
+                State = LicenseState.NotActivated;
+                ExpiryUtc = null;
+                message = "Sessão de conta inválida — faça login novamente";
+                return false;
+            }
+            string hwid = hwidProvider.GetHwid();
+            LicencaResult result = server.UpgradeAccount(cache.SessionId, cache.Email, key, hwid);
+            if (result.NotConfigured) {
+                State = LicenseState.NotConfigured;
+                ExpiryUtc = null;
+                message = NotConfiguredMessage;
+                return false;
+            }
+            if (result.NetworkFault) {
+                State = LicenseState.NetworkFault;
+                ExpiryUtc = null;
+                message = "Sem conexão com o servidor de licença. Verifique sua internet e tente novamente.";
+                return false;
+            }
+            if (result.Success) {
+                long expiryTicks;
+                if (!TryResolveExpiry(IsFreeTierName(result.SubscriptionName), result.ExpiryUtc, out expiryTicks)) {
+                    State = LicenseState.NotActivated;
+                    ExpiryUtc = null;
+                    message = "Resposta inválida do servidor — tente novamente";
+                    return false;
+                }
+                // Atualiza a subscrição/expiry no cache, PRESERVANDO a sessão de
+                // conta (AuthMode=account, SessionId, Email) e a HWID.
+                DateTime now = NormalizeUtc(nowProvider());
+                cache.ExpiryTicks = expiryTicks;
+                cache.LastContactTicks = now.Ticks;
+                cache.SubscriptionName = result.SubscriptionName;
+                cache.SubscriptionLevel = result.SubscriptionLevel;
+                cache.Key = "";
+                store.Save(cache);
+                State = LicenseState.Active;
+                ExpiryUtc = new DateTime(expiryTicks, DateTimeKind.Utc);
+                message = "Premium ativado com sucesso na sua conta";
+                return true;
+            }
+            State = LicenseState.NotActivated;
+            ExpiryUtc = null;
+            message = string.IsNullOrEmpty(result.Message) ? "Falha ao ativar o Premium" : result.Message;
             return false;
         }
 
