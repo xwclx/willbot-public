@@ -1392,8 +1392,18 @@ namespace UOPilotNew {
         }
         void SendCtrlLTo(IntPtr hwnd,string moduleName){
             if(hwnd==IntPtr.Zero)return;
-            if(!Native.SetForegroundWindow(hwnd)){Log(moduleName+": falha de foco para Ctrl+L — zero input");return;}
-            System.Threading.Thread.Sleep(50);
+            // Tentativa 1 (recomendada): PostMessage direto na janela do jogo
+            // (estilo UOPilot "post"). Funciona mesmo com o jogo em background
+            // ou minimizado e não depende do foreground lock do Windows.
+            int postError;
+            if(Native.PostKeyChord(hwnd,0x4C,true,false,false,out postError)){
+                Log(moduleName+": Ctrl+L enviado via post (deslogar char)");
+                return;
+            }
+            Log(moduleName+": post falhou (código "+postError+"); tentando foco+SendInput");
+            // Tentativa 2: foco forçado (com workaround do foreground lock) + SendInput.
+            if(!Native.ForceForeground(hwnd)){Log(moduleName+": falha de foco para Ctrl+L — zero input");return;}
+            System.Threading.Thread.Sleep(80);
             if(Native.GetForegroundWindow()!=hwnd){Log(moduleName+": foco não confirmado para Ctrl+L — zero input");return;}
             long op=AutomationRuntime.Input.NextOperationId();
             string error;

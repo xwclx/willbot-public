@@ -21,6 +21,10 @@ namespace UOPilotNew {
         [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vKey);
         [DllImport("user32.dll", SetLastError=true)] public static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll", SetLastError=true)] public static extern bool ShowWindow(IntPtr hWnd,int nCmdShow);
+        [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+        [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach,uint idAttachTo,bool fAttach);
+        [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
         [DllImport("user32.dll", SetLastError=true)] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint uCode, uint uMapType);
         [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hWnd);
@@ -126,6 +130,41 @@ namespace UOPilotNew {
             return true;
         }
         public static bool IsOnVirtualDesktop(Point p){int x=GetSystemMetrics(SM_XVIRTUALSCREEN),y=GetSystemMetrics(SM_YVIRTUALSCREEN),w=GetSystemMetrics(SM_CXVIRTUALSCREEN),h=GetSystemMetrics(SM_CYVIRTUALSCREEN);return w>0&&h>0&&p.X>=x&&p.X<x+w&&p.Y>=y&&p.Y<y+h;}
+        // Sends a full Ctrl+L chord directly to a window via PostMessage
+        // (WM_KEYDOWN/WM_KEYUP). This is the classic UOPilot "post" approach:
+        // unlike SendInput it works even when the target window is in the
+        // background or minimized, and it never depends on the Windows
+        // foreground lock. lParam uses the correct scan code and extended-key
+        // bit, so the game client receives a realistic key event.
+        public static bool PostKeyChord(IntPtr hwnd,ushort key,bool control,bool alt,bool shift,out int win32Error){
+            win32Error=0;
+            ushort[] keys={0x11,0x12,0x10,key};
+            bool[] use={control,alt,shift,true};
+            for(int i=0;i<keys.Length;i++){
+                if(!use[i])continue;
+                if(!PostKey(hwnd,keys[i],false,out win32Error))return false;
+                System.Threading.Thread.Sleep(30);
+            }
+            for(int i=keys.Length-1;i>=0;i--){
+                if(!use[i])continue;
+                if(!PostKey(hwnd,keys[i],true,out win32Error))return false;
+                System.Threading.Thread.Sleep(30);
+            }
+            return true;
+        }
+        // Brings a window to the foreground even when this process is in the
+        // background, using the classic AttachThreadInput workaround for the
+        // Windows foreground lock.
+        public static bool ForceForeground(IntPtr hwnd){
+            if(hwnd==IntPtr.Zero)return false;
+            if(IsIconic(hwnd))ShowWindow(hwnd,(int)SW_RESTORE);
+            uint targetThread;GetWindowThreadProcessId(hwnd,out targetThread);
+            uint currentThread=GetCurrentThreadId();
+            bool attached=AttachThreadInput(currentThread,targetThread,true);
+            bool ok=SetForegroundWindow(hwnd);BringWindowToTop(hwnd);
+            if(attached)AttachThreadInput(currentThread,targetThread,false);
+            return ok||GetForegroundWindow()==hwnd;
+        }
     }
     // Global low-level keyboard hook (WH_KEYBOARD_LL). Installed on the calling
     // thread (dwThreadId=0), so the process needs a running message pump for the
