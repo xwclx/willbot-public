@@ -572,7 +572,10 @@ namespace UOPilotNew {
         }
         void ShowAnnouncement(string msg){
             if(string.IsNullOrWhiteSpace(msg)){MessageBox.Show("Sem mensagens no momento.","Mensagens da Willbot");return;}
-            MessageBox.Show(msg,"Mensagem da Willbot");
+            // Janela NÃO-modal + TopMost: abre na frente e não trava o app
+            // (o usuário continua usando o Willbot enquanto a mensagem está
+            // aberta; só uma por vez).
+            AnnouncementForm.ShowMessage(this,msg);
         }
         void ShowHelp(){
             MessageBox.Show("Contato (Willbot):\nE-mail: xwclx92@gmail.com\nWhatsApp: 33 99808-2849\n\nEm caso de dúvidas, chaves ou suporte, fale conosco.","Ajuda — Willbot");
