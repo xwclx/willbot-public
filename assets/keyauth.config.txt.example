@@ -5,9 +5,14 @@
 #   OWNERID  -> painel da sua conta (Owner ID)
 #   APPNAME  -> nome do aplicativo que você criou (Create App)
 #   APPVERSION -> versão do app (opcional; use 1.0)
+#   MESSAGEVARID -> ID da Global Variable criada no painel do app
+#     (App -> Global Variables). O valor dessa variável é exibido como
+#     "Mensagens" dentro do app — canal do desenvolvedor para falar com os
+#     clientes. Vazio/omitido desativa o item.
 #
 # Formato: chave=valor, uma por linha. Linhas começando com # são ignoradas.
 
 OWNERID=
 APPNAME=Willbot
 APPVERSION=1.0
+MESSAGEVARID=

@@ -460,6 +460,23 @@ namespace UOPilotNew {
             return false;
         }
 
+        // Canal de mensagens do desenvolvedor: lê o valor da Global Variable
+        // configurada (LicenseConfig.MessageVarId) e devolve como texto. Sem
+        // varid configurado retorna "" (desativado). Falha de rede/config nunca
+        // lança — devolve "" para a UI não quebrar. Não altera o estado da
+        // licença (é somente leitura e independe de autenticação).
+        public string FetchAnnouncement() {
+            try {
+                string varId = LicenseConfig.MessageVarId;
+                if (string.IsNullOrEmpty(varId)) return "";
+                LicencaResult result = server.FetchGlobalVariable(varId);
+                if (result.Success) return result.Message ?? "";
+                return "";
+            } catch (Exception) {
+                return "";
+            }
+        }
+
         // Distingue falha da CHAVE (usada/inválida/expirada/vínculo) de falha da
         // CONTA/sessão (e-mail já cadastrado, senha incorreta, conta desativada).
         // Só falha de chave deve fazer o pacote tentar a próxima; falha de conta

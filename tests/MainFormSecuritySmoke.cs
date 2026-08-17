@@ -33,7 +33,22 @@ class MainFormSecuritySmoke {
         Label hpStrip=Field<Label>(main,form,"hpState",hidden),mpStrip=Field<Label>(main,form,"mpState",hidden);
         Need(hpStrip!=null&&mpStrip!=null,"hpState/mpState ausentes na faixa operacional");
         Need(mpStrip.Top>hpStrip.Top,"MP não ficou abaixo do HP na faixa operacional");
-        Need(mpStrip.Left==hpStrip.Left&&mpStrip.Width==hpStrip.Width,"HP/MP não compartilham coluna/alinhamento (MP deveria ficar logo abaixo do HP)");
+        // Com o botão "Detectar" ao lado da barra de Vida (v23), o HP vive num
+        // painel aninhado: comparação por posição absoluta na tela garante que
+        // MP ainda fica na mesma coluna do HP, logo abaixo.
+        Point hpOrigin=hpStrip.Parent==null?Point.Empty:hpStrip.Parent.PointToScreen(hpStrip.Location);
+        Point mpOrigin=mpStrip.Parent==null?Point.Empty:mpStrip.Parent.PointToScreen(mpStrip.Location);
+        Need(hpOrigin.X==mpOrigin.X,"HP/MP não compartilham coluna/alinhamento (MP deveria ficar logo abaixo do HP)");
+        Button detectBtn=(Button)main.GetField("detectBarsButton",hidden).GetValue(form);
+        Need(detectBtn!=null,"botão 'Detectar' ausente ao lado da barra de Vida");
+        Need(detectBtn.Parent==hpStrip.Parent&&detectBtn.Left>hpStrip.Left,
+             "botão 'Detectar' deveria ficar à direita da barra de Vida");
+        Need(main.GetField("buyNowButton",hidden).GetValue(form)!=null,
+             "botão BUY NOW ausente abaixo do STOP ALL");
+        Need(main.GetField("activateStripButton",hidden).GetValue(form)!=null,
+             "botão ATIVAR ausente abaixo do BUY NOW");
+        Need(main.GetField("licenseExpiryLabel",hidden).GetValue(form)!=null,
+             "label de expiração da licença ausente na faixa operacional");
         Need(main.GetField("status",hidden).GetValue(form)==null&&main.GetField("f12Help",hidden).GetValue(form)==null,"footer/status final legado ainda existe");
         Array nav=(Array)main.GetField("navigationButtons",hidden).GetValue(form);Panel[] pages=(Panel[])main.GetField("contentPanels",hidden).GetValue(form);Need(nav.Length==7&&pages.Length==7,"UI não possui 7 ClassicNavButton/páginas");
         for(int i=0;i<7;i++)Need(nav.GetValue(i)!=null&&nav.GetValue(i).GetType().Name=="ClassicNavButton","navegação "+i+" não é ClassicNavButton");

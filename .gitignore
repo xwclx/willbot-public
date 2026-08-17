@@ -15,6 +15,9 @@ src/LicenseConfig.g.cs
 # QA local gerada
 assets/qa-*/
 
+# Pacotes de distribuição gerados (contêm o exe com as chaves embutidas)
+/dist/
+
 # Sistema
 Thumbs.db
 Desktop.ini

@@ -18,15 +18,15 @@ $refArgs = $refs | ForEach-Object { '/r:' + $_ }
 $manifest = Join-Path $root 'app.manifest'
 if (!(Test-Path -LiteralPath $manifest)) { throw 'app.manifest não foi encontrado.' }
 # Gera src\LicenseConfig.g.cs a partir de assets\keyauth.config.txt (ignorado pelo git).
-# Formato: OWNERID=... / APPNAME=... / APPVERSION=... / FREEEKEY=... (uma por
-# linha) e/ou uma chave de licença por linha sem prefixo (ex.: WILLBOT-FREE-...).
+# Formato: OWNERID=... / APPNAME=... / APPVERSION=... / MESSAGEVARID=... / FREEEKEY=...
+# (uma por linha) e/ou uma chave de licença por linha sem prefixo (ex.: WILLBOT-FREE-...).
 # Todas as chaves gratuitas encontradas são juntadas em LicenseConfig.FreeKeys
 # separadas por ';' (PACOTE de chaves FREE usado pelo cadastro de conta). Linhas
 # comentadas (começam com '#') nunca entram no pacote.
 # Se o arquivo não existir, nenhum .g.cs é gerado e o app fica 100% Free.
 $licenseConfigPath = Join-Path $root 'assets\keyauth.config.txt'
 $licenseGenPath = Join-Path $root 'src\LicenseConfig.g.cs'
-$ownerId = ''; $appName = ''; $appVersion = ''; $freeKey = ''; $freeKeys = @()
+$ownerId = ''; $appName = ''; $appVersion = ''; $freeKey = ''; $freeKeys = @(); $messageVarId = ''
 if (Test-Path -LiteralPath $licenseConfigPath) {
     foreach ($line in Get-Content -LiteralPath $licenseConfigPath) {
         $trimmed = $line.Trim()
@@ -38,6 +38,7 @@ if (Test-Path -LiteralPath $licenseConfigPath) {
             if ($k -eq 'OWNERID' -and $v.Length -gt 0) { $ownerId = $v }
             elseif ($k -eq 'APPNAME' -and $v.Length -gt 0) { $appName = $v }
             elseif ($k -eq 'APPVERSION' -and $v.Length -gt 0) { $appVersion = $v }
+            elseif ($k -eq 'MESSAGEVARID' -and $v.Length -gt 0) { $messageVarId = $v }
             elseif ($k -eq 'FREEEKEY' -or $k -eq 'FREEKEY') {
                 if ($v.Length -gt 0) { $freeKey = $v; $freeKeys += $v }
             }
@@ -56,7 +57,12 @@ if ($freeKeysJoined.Length -eq 0) {
 } else {
     Write-Host ("Chaves FREE embutidas: " + $freeKeys.Count)
 }
-if ($ownerId.Length -gt 0 -or $appName.Length -gt 0 -or $freeKey.Length -gt 0 -or $freeKeysJoined.Length -gt 0) {
+if ($messageVarId.Length -gt 0) {
+    Write-Host 'MessageVarId configurado — canal de mensagens do desenvolvedor ativo.'
+} else {
+    Write-Host 'Aviso: MESSAGEVARID vazio — item "Mensagens" fica desativado.'
+}
+if ($ownerId.Length -gt 0 -or $appName.Length -gt 0 -or $freeKey.Length -gt 0 -or $freeKeysJoined.Length -gt 0 -or $messageVarId.Length -gt 0) {
     $gen = "// GERADO AUTOMATICAMENTE por build.ps1 a partir de assets\keyauth.config.txt. Nao editar.`r`n"
     $gen += "using System;`r`n`r`nnamespace UOPilotNew {`r`n    public static partial class LicenseConfig {`r`n"
     $gen += "        static LicenseConfig() {`r`n"
@@ -65,6 +71,7 @@ if ($ownerId.Length -gt 0 -or $appName.Length -gt 0 -or $freeKey.Length -gt 0 -o
     $gen += "            AppVersion = " + ('"' + $appVersion.Replace('"','\"') + '"') + ";`r`n"
     $gen += "            FreeKey = " + ('"' + $freeKey.Replace('"','\"') + '"') + ";`r`n"
     $gen += "            FreeKeys = " + ('"' + $freeKeysJoined.Replace('"','\"') + '"') + ";`r`n"
+    $gen += "            MessageVarId = " + ('"' + $messageVarId.Replace('"','\"') + '"') + ";`r`n"
     $gen += "        }`r`n    }`r`n}`r`n"
     Set-Content -LiteralPath $licenseGenPath -Value $gen -Encoding UTF8
 } elseif (Test-Path -LiteralPath $licenseGenPath) {

@@ -82,6 +82,19 @@ class LicenseSmoke {
             r.NetworkFault = ForgotNetworkFault;
             return r;
         }
+        // FetchGlobalVariable (canal de mensagens do dev): GlobalVariableSuccess
+        // / GlobalVariableMessage configuram a resposta; GlobalVariableVarId
+        // captura o varid pedido.
+        public bool GlobalVariableSuccess = true;
+        public string GlobalVariableMessage = "aviso de teste";
+        public string GlobalVariableVarId;
+        public LicencaResult FetchGlobalVariable(string varId) {
+            GlobalVariableVarId = varId;
+            LicencaResult r = default(LicencaResult);
+            r.Success = GlobalVariableSuccess;
+            r.Message = GlobalVariableMessage;
+            return r;
+        }
         LicencaResult MakeResult() {
             LicencaResult r = default(LicencaResult);
             r.Success = Success;
@@ -1092,6 +1105,27 @@ class LicenseSmoke {
                      "mensagem de forgot sem config: '" + msg54 + "'");
                 LicenseConfig.OwnerId = "owner"; LicenseConfig.AppName = "app";
                 Console.WriteLine("[OK] RequestPasswordReset sem config -> 'Licença não configurada'");
+            }
+
+            // 55) FetchAnnouncement (canal de mensagens do dev): devolve a
+            // mensagem quando MessageVarId está configurado e o servidor
+            // responde success; "" quando sem varid, sem sucesso ou sem rede.
+            {
+                string oldVarId = LicenseConfig.MessageVarId;
+                LicenseConfig.MessageVarId = "";
+                LicenseGate g55a = new LicenseGate(server, hwid, store, clock.Now);
+                Need(g55a.FetchAnnouncement() == "", "sem MessageVarId -> mensagem vazia");
+                LicenseConfig.MessageVarId = "var-123";
+                server.GlobalVariableSuccess = true;
+                server.GlobalVariableMessage = "Promoção da semana!";
+                LicenseGate g55b = new LicenseGate(server, hwid, store, clock.Now);
+                Need(g55b.FetchAnnouncement() == "Promoção da semana!", "FetchAnnouncement deveria devolver a mensagem: '" + g55b.FetchAnnouncement() + "'");
+                Need(server.GlobalVariableVarId == "var-123", "server recebeu o varid no FetchGlobalVariable");
+                server.GlobalVariableSuccess = false;
+                server.GlobalVariableMessage = "Falha ao buscar mensagem";
+                Need(g55b.FetchAnnouncement() == "", "FetchAnnouncement com success=false -> vazio");
+                LicenseConfig.MessageVarId = oldVarId;
+                Console.WriteLine("[OK] FetchAnnouncement: vazio sem varid; mensagem com varid; vazio sem sucesso");
             }
 
             Console.WriteLine("LICENSE SMOKE OK");

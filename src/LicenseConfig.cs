@@ -26,14 +26,18 @@ namespace UOPilotNew {
     //
     // Esta classe é partial: build.ps1 gera src\LicenseConfig.g.cs (ignorado
     // pelo git) com um construtor estático que sobrescreve OwnerId/AppName/
-    // AppVersion/FreeKey/FreeKeys a partir de assets\keyauth.config.txt. Quando
-    // o arquivo não existe, o .g.cs não é gerado e os valores abaixo (vazios)
-    // permanecem.
+    // AppVersion/FreeKey/FreeKeys/MessageVarId a partir de assets\keyauth.config.txt.
+    // Quando o arquivo não existe, o .g.cs não é gerado e os valores abaixo
+    // (vazios) permanecem.
     public static partial class LicenseConfig {
         public static string OwnerId = "";
         public static string AppName = "";
         public static string AppVersion = "";
         public static string FreeKey = "";
         public static string FreeKeys = "";
+        // ID da Global Variable do KeyAuth usada como canal de mensagens do
+        // desenvolvedor (painel -> app -> Global Variables). Vazio desativa o
+        // item "Mensagens": o app não tenta buscar nada.
+        public static string MessageVarId = "";
     }
 }

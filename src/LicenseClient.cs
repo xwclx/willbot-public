@@ -29,6 +29,10 @@ namespace UOPilotNew {
         // Recuperação de senha (type=forgot). hwid não é usado pelo endpoint,
         // mas a assinatura fica consistente com as demais chamadas.
         LicencaResult ForgotPassword(string email, string hwid);
+        // Lê uma Global Variable do KeyAuth (type=var). Usado como canal de
+        // mensagens do desenvolvedor: o valor da variável é exibido como aviso
+        // no app. Requer init (sessionid) e o varid cadastrado no painel.
+        LicencaResult FetchGlobalVariable(string varId);
     }
 
     // Cliente mínimo da API KeyAuth (keyauth.win/api/1.3/) em C#5/.NET4, sem
@@ -134,6 +138,27 @@ namespace UOPilotNew {
             }
         }
 
+        // Lê uma Global Variable do KeyAuth (type=var). Requer init (sessionid)
+        // e o varid da variável criada no painel. Falhas de rede/ausência de
+        // config seguem o mesmo padrão fail-closed dos demais endpoints: o
+        // resultado vem com Success=false e o chamador decide o que mostrar.
+        public LicencaResult FetchGlobalVariable(string varId) {
+            try {
+                SetTls12();
+                if (MissingConfig) return NotConfigured("Licença não configurada");
+                if (string.IsNullOrEmpty(varId)) return NetworkFailure();
+                string sessionId = DoInit();
+                if (sessionId.Length == 0) return NetworkFailure();
+                string body = BuildGlobalVariableBody(sessionId, varId);
+                string response = Post(Endpoint, body);
+                return ParseGlobalVariableResponse(response);
+            } catch (WebException) {
+                return NetworkFailure();
+            } catch (Exception) {
+                return NetworkFailure();
+            }
+        }
+
         // Configuração ausente: OwnerId/AppName vazios.
         static bool MissingConfig {
             get { return string.IsNullOrEmpty(LicenseConfig.OwnerId) || string.IsNullOrEmpty(LicenseConfig.AppName); }
@@ -216,6 +241,13 @@ namespace UOPilotNew {
                    "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
         }
 
+        static string BuildGlobalVariableBody(string sessionId, string varId) {
+            return "type=var&varid=" + UrlEncode(varId) +
+                   "&sessionid=" + UrlEncode(sessionId) +
+                   "&name=" + UrlEncode(LicenseConfig.AppName) +
+                   "&ownerid=" + UrlEncode(LicenseConfig.OwnerId);
+        }
+
         static string Post(string url, string formData) {
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = "POST";
@@ -276,6 +308,20 @@ namespace UOPilotNew {
             result.Success = FindBool(body, "\"success\":");
             string raw = FindString(body, "\"message\":\"");
             result.Message = TranslateForgotMessage(raw, result.Success);
+            return result;
+        }
+
+        // Parse da resposta do endpoint type=var (Global Variable). A KeyAuth
+        // devolve {"success":true,"message":"<valor>"} (o valor da variável vem
+        // no campo message). Se o corpo não trouxer message, tenta "response":
+        // como fallback tolerante. Sucesso apenas quando success=true.
+        static LicencaResult ParseGlobalVariableResponse(string body) {
+            if (string.IsNullOrEmpty(body)) return NetworkFailure();
+            LicencaResult result = default(LicencaResult);
+            result.Success = FindBool(body, "\"success\":");
+            string value = FindString(body, "\"message\":\"");
+            if (value.Length == 0) value = FindString(body, "\"response\":\"");
+            result.Message = result.Success ? value : (value.Length == 0 ? "Falha ao buscar mensagem" : value);
             return result;
         }
 
