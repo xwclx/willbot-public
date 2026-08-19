@@ -24,10 +24,11 @@ O aceite exige build sem warnings e todos os smokes verdes.
 
 ## Modelo comercial (v13 / v1.0)
 
-- Produto: **Willbot**, versao **v1.6**, com modelo FREE/Premium aprovado.
+- Produto: **Willbot**, versao **v1.7**, com modelo FREE/Premium aprovado.
 - **FREE**: General, Debug, Hotkeys e F12/STOP ALL. Pause permanece na superficie FREE.
 - **Premium** (assinatura mensal): Heal, Auto Fishing, Trainer (Slime/Monk/Municao) e Tools/Push Loot.
 - **Trainer DESATIVADO para todos (v1.6)**: por decisao de negocio, `EditionGate.ModuleDisabled(Trainer)` faz `IsAllowed` retornar false mesmo para Premium. A aba continua visivel mas com aviso proprio "Treinador desativado nesta versao" e sem botao de conta (conta nao libera). Slime/Monk/Municao nunca iniciam. Para reativar, remover `Trainer` de `ModuleDisabled` em `src\PlanProvider.cs`.
+- **Move (aba Tools, v1.7)**: vigia a regiao do battle (mesma logica do Alarme, via `AlarmController`) e, a cada mudanca significativa, envia DOIS macros de tecla unica em sequencia: tecla1 → intervalo1 → tecla2 → intervalo2 (decisoes do usuario 2026-08-18: re-dispara a cada mudanca respeitando cooldown, tecla unica como General). Implementado em `src\MoveController.cs` (observa sem lease, envia DOWN+UP via PostMessage ao HWND anexado; disparo durante sequencia em andamento e descartado). Config em `ToolsSettings.Move` (`MoveSettings` no `src\Model.cs`). Participa de STOP ALL, Pause exceto Heal, OnFormClosing e Dispose.
 - Certificado digital adiado por custo; adicionar apos o primeiro cliente.
 - Site: sim; plano salvo em `.maestro/2026-08-12-willbot-commercial/site-plan.md` (dominio, secoes, preco sugerido, opcoes tecnicas e textos PT-BR).
 
