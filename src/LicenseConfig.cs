@@ -39,5 +39,17 @@ namespace UOPilotNew {
         // desenvolvedor (painel -> app -> Global Variables). Vazio desativa o
         // item "Mensagens": o app não tenta buscar nada.
         public static string MessageVarId = "";
+
+        // KeyAuth DESATIVADO (decisão do usuário 2026-08-19: sem venda por
+        // enquanto). Quando false:
+        //   - MainForm não cria KeyAuthPlanProvider (licenseProvider = null);
+        //   - login obrigatório é pulado (RequireLoginIfNeeded retorna cedo);
+        //   - a edição fica Premium (todos os módulos liberados, exceto Trainer
+        //     que permanece desativado por decisão própria);
+        //   - a faixa de ativação/expiração some da UI.
+        // O código KeyAuth continua no projeto; reativar é trocar para true e
+        // rebuildar (os arquivos de credencial assets\keyauth.config.txt e o
+        // LicenseConfig.g.cs gerado continuam valendo).
+        public static bool KeyAuthEnabled = false;
     }
 }

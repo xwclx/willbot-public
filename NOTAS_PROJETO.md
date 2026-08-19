@@ -25,6 +25,7 @@ O aceite exige build sem warnings e todos os smokes verdes.
 ## Modelo comercial (v13 / v1.0)
 
 - Produto: **Willbot**, versao **v1.7**, com modelo FREE/Premium aprovado.
+- **KeyAuth DESATIVADO (2026-08-19)**: por decisao de nao vender por enquanto, `LicenseConfig.KeyAuthEnabled=false`. O MainForm nao cria `KeyAuthPlanProvider`: sem login obrigatorio na abertura, edicao fica **Premium** (tudo liberado: Heal, Auto Fishing, Tools/Push Loot/Eat Food/Alarme/Deslogar/Move), a faixa BUY NOW/ATIVAR/expiração fica oculta, e o app nao chama o KeyAuth em runtime. O codigo continua no projeto e os credenciais em `assets\keyauth.config.txt` valem; **reativar = trocar `KeyAuthEnabled` para true e rebuildar**.
 - **FREE**: General, Debug, Hotkeys e F12/STOP ALL. Pause permanece na superficie FREE.
 - **Premium** (assinatura mensal): Heal, Auto Fishing, Trainer (Slime/Monk/Municao) e Tools/Push Loot.
 - **Trainer DESATIVADO para todos (v1.6)**: por decisao de negocio, `EditionGate.ModuleDisabled(Trainer)` faz `IsAllowed` retornar false mesmo para Premium. A aba continua visivel mas com aviso proprio "Treinador desativado nesta versao" e sem botao de conta (conta nao libera). Slime/Monk/Municao nunca iniciam. Para reativar, remover `Trainer` de `ModuleDisabled` em `src\PlanProvider.cs`.

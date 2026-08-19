@@ -140,6 +140,14 @@ $mainSecurityTest = Join-Path (Split-Path -Parent $prodApp) 'Willbot.MainFormSec
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke MainForm/security falhou.' }
 & $mainSecurityTest $prodApp
 if ($LASTEXITCODE -ne 0) { throw 'Smoke MainForm/security falhou.' }
+# KeyAuth desativado (sem venda): o exe de produção abre Premium sem login,
+# libera Tools/Heal etc., mantém Trainer desativado e esconde a faixa de
+# ativação/expiração.
+$keyAuthDisabledTest = Join-Path (Split-Path -Parent $prodApp) 'Willbot.KeyAuthDisabledSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $keyAuthDisabledTest) /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll /r:System.Security.dll ("/r:" + $prodApp) (Join-Path $root 'tests\KeyAuthDisabledSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke KeyAuth desativado falhou.' }
+& $keyAuthDisabledTest $prodApp
+if ($LASTEXITCODE -ne 0) { throw 'Smoke KeyAuth desativado falhou.' }
 # Segurança de hotkeys globais no MainForm: tecla de digitação sem modificador
 # (ex.: "1"/VK 0x31) é bloqueada na carga, no apply e no validate; Ctrl+1 ok.
 $dangerHotkeyTest = Join-Path (Split-Path -Parent $prodApp) 'Willbot.MainFormDangerousHotkeySmoke.exe'

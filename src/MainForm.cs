@@ -302,7 +302,12 @@ namespace UOPilotNew {
         internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,bool bypassMandatoryLogin):this(hotkeyPlatform,(IPlanProvider)null){mandatoryLoginEnabled=!bypassMandatoryLogin;}
 #endif
         internal MainForm(IPlanProvider planProvider):this(null,planProvider){}
-        internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,IPlanProvider planProvider){licenseProvider=planProvider==null?new KeyAuthPlanProvider():null;editionGate=new EditionGate(planProvider??(IPlanProvider)licenseProvider);globalHotkeyManager=hotkeyPlatform==null?new GlobalHotkeyManager():new GlobalHotkeyManager(hotkeyPlatform);automationSupervisor=new AutomationSupervisor(this);string loadNotice;cfg=Store.Load(out loadNotice);bool made;currentProfile=cfg.GetOrCreateProfile("Default",out made);if(cfg.CalibWidth>0&&cfg.CalibHeight>0)calibratedSize=new Size(cfg.CalibWidth,cfg.CalibHeight);string registerError;LoadConfiguredHotkeysWithoutRegister(out registerError);hotkeysLoaded=true;globalHotkeyManager.Validator=ValidateGlobalHotkey;Text="Willbot";TopMost=cfg.AlwaysOnTop;Size=DefaultWindowSize;MinimumSize=new Size(320,560);FormBorderStyle=FormBorderStyle.Sizable;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;BackColor=Color.FromArgb(36,35,31);ForeColor=Color.FromArgb(242,235,216);monkController.StatusChanged+=MonkStatusChanged;Build();ApplyAppIcon();globalHotkeyManager.Triggered+=GlobalHotkeyTriggered;if(registerError.Length>0)Log("Hotkeys: "+registerError);            hookInstalled=keyboardHook.Install(delegate(int vk,bool up,bool injected){globalHotkeyManager.ObserveKey(vk,up,PhysicalModifiers(),injected);});if(!hookInstalled)Log("Hotkeys: hook global indisponível; captura usa fallback local.");if(loadNotice.Length>0)Log(loadNotice);Log("Aplicação aberta. Controles de ativação desligados; Trainer parado.");LogLicenseStatus();RefreshUi();StartLicenseReevaluationTimer();
+        internal MainForm(IGlobalHotkeyPlatform hotkeyPlatform,IPlanProvider planProvider){
+            // KeyAuth DESATIVADO por decisão do usuário (sem venda por enquanto):
+            // sem provider e sem login obrigatório; edição fica Premium (tudo
+            // liberado). O código continua no projeto; reativar = LicenseConfig.KeyAuthEnabled=true.
+            licenseProvider=planProvider==null&&LicenseConfig.KeyAuthEnabled?new KeyAuthPlanProvider():null;
+            editionGate=new EditionGate(planProvider??(IPlanProvider)licenseProvider??(IPlanProvider)new PremiumPlanProvider());globalHotkeyManager=hotkeyPlatform==null?new GlobalHotkeyManager():new GlobalHotkeyManager(hotkeyPlatform);automationSupervisor=new AutomationSupervisor(this);string loadNotice;cfg=Store.Load(out loadNotice);bool made;currentProfile=cfg.GetOrCreateProfile("Default",out made);if(cfg.CalibWidth>0&&cfg.CalibHeight>0)calibratedSize=new Size(cfg.CalibWidth,cfg.CalibHeight);string registerError;LoadConfiguredHotkeysWithoutRegister(out registerError);hotkeysLoaded=true;globalHotkeyManager.Validator=ValidateGlobalHotkey;Text="Willbot";TopMost=cfg.AlwaysOnTop;Size=DefaultWindowSize;MinimumSize=new Size(320,560);FormBorderStyle=FormBorderStyle.Sizable;StartPosition=FormStartPosition.CenterScreen;AutoScaleMode=AutoScaleMode.Dpi;BackColor=Color.FromArgb(36,35,31);ForeColor=Color.FromArgb(242,235,216);monkController.StatusChanged+=MonkStatusChanged;Build();ApplyAppIcon();globalHotkeyManager.Triggered+=GlobalHotkeyTriggered;if(registerError.Length>0)Log("Hotkeys: "+registerError);            hookInstalled=keyboardHook.Install(delegate(int vk,bool up,bool injected){globalHotkeyManager.ObserveKey(vk,up,PhysicalModifiers(),injected);});if(!hookInstalled)Log("Hotkeys: hook global indisponível; captura usa fallback local.");if(loadNotice.Length>0)Log(loadNotice);Log("Aplicação aberta. Controles de ativação desligados; Trainer parado.");LogLicenseStatus();RefreshUi();StartLicenseReevaluationTimer();
 #if !SMOKE
             System.Threading.ThreadPool.QueueUserWorkItem(delegate{string m=FetchAnnouncementText();if(m.Length>0)Ui(delegate{ShowAnnouncement(m);});});
 #endif
@@ -446,7 +451,16 @@ namespace UOPilotNew {
         }
         void UpdateLicenseAreaUi(){
             if(buyNowButton==null||activateStripButton==null||licenseExpiryLabel==null)return;
+            bool keyAuthActive=LicenseConfig.KeyAuthEnabled;
             bool premium=editionGate!=null&&editionGate.IsPremium;
+            // KeyAuth desativado (sem venda): some BUY NOW, ATIVAR e expiração —
+            // o app abre e usa sem nenhuma faixa de licença.
+            if(!keyAuthActive){
+                buyNowButton.Visible=false;
+                activateStripButton.Visible=false;
+                licenseExpiryLabel.Visible=false;
+                return;
+            }
             // BUY NOW: só para quem não tem Premium ativo.
             buyNowButton.Visible=!premium;
             // ATIVAR (upgrade na conta): sempre visível — o acesso é por conta.
