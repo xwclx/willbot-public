@@ -381,7 +381,11 @@ namespace UOPilotNew {
             if(fishingModeNote!=null){fishingModeNote.AutoEllipsis=false;fishingModeNote.Text="Executa até desmarcar, Parar, STOP ALL ou erro.";}
             if(trainerHotkeyHelp!=null){trainerHotkeyHelp.TextAlign=ContentAlignment.MiddleLeft;trainerHotkeyHelp.AutoEllipsis=false;}
             TabControl tabs=FindTrainerTabs(contentPanels[3]);if(tabs!=null){tabs.SizeMode=TabSizeMode.Normal;tabs.ItemSize=Size.Empty;}
-            TabControl toolsTabs=FindTrainerTabs(contentPanels[4]);if(toolsTabs!=null){toolsTabs.SizeMode=TabSizeMode.Normal;toolsTabs.ItemSize=Size.Empty;}
+            // Tools tem 5 sub-abas (Push Loot, Eat Food, Alarme, Deslogar, Move): com a
+            // janela minima a faixa fica estreita e a 5a aba sumiria atras das setas.
+            // ItemSize fixo (60,24) + Multiline faz as abas quebrarem para uma segunda
+            // linha em vez de ficarem escondidas — Move sempre acessivel.
+            TabControl toolsTabs=FindTrainerTabs(contentPanels[4]);if(toolsTabs!=null){toolsTabs.SizeMode=TabSizeMode.Fixed;toolsTabs.ItemSize=new Size(60,24);toolsTabs.Multiline=true;}
         }
         static void RemoveLegacyHotkeyButtons(Control parent){for(int i=parent.Controls.Count-1;i>=0;i--){Control c=parent.Controls[i];Button b=c as Button;if(b!=null&&(b.Text=="Alterar"||b.Text=="Limpar")){parent.Controls.RemoveAt(i);b.Dispose();continue;}RemoveLegacyHotkeyButtons(c);}}
         void MakePageRootScrollable(Panel page,int height){
@@ -737,7 +741,7 @@ namespace UOPilotNew {
             // Aba Tools em sub-abas (padrão do Trainer): Push Loot, Eat Food,
             // Trava Mira e Alarme. Cada card/controles vive na sua TabPage.
             TableLayoutPanel root=Grid(1,1);root.Dock=DockStyle.Fill;root.Padding=new Padding(7);root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));page.Controls.Add(root);
-            TabControl tabs=new TabControl();tabs.Name="toolsTabs";tabs.Dock=DockStyle.Fill;tabs.ItemSize=new Size(105,24);tabs.SizeMode=TabSizeMode.Fixed;
+            TabControl tabs=new TabControl();tabs.Name="toolsTabs";tabs.Dock=DockStyle.Fill;tabs.ItemSize=new Size(105,24);tabs.SizeMode=TabSizeMode.Fixed;tabs.Multiline=true;
             TabPage push=new TabPage("Push Loot"),eat=new TabPage("Eat Food"),alarm=new TabPage("Alarme"),logout=new TabPage("Deslogar"),move=new TabPage("Move");
             tabs.TabPages.Add(push);tabs.TabPages.Add(eat);tabs.TabPages.Add(alarm);tabs.TabPages.Add(logout);tabs.TabPages.Add(move);
             root.Controls.Add(tabs,0,0);
