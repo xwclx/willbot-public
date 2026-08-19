@@ -247,14 +247,14 @@ namespace UOPilotNew {
         static readonly Size DefaultWindowSize=new Size(330,720);
         const bool DpiAwareManifest=true;
         long monkOperation,pushLootOperation,eatFoodOperation;
-        bool generalRunning; long generalOperation; bool generalStatusSubscribed; bool eatFoodEnabled,alarmEnabled,logoutEnabled;
+        bool generalRunning; long generalOperation; bool generalStatusSubscribed; bool eatFoodEnabled,alarmEnabled,logoutEnabled,moveEnabled;
         Settings cfg; Profile currentProfile; bool profileActive,loadingUi; long generation,ammoOperation; IntPtr target=IntPtr.Zero; uint targetPid; Size calibratedSize; string lastObservedTitle;
         System.Threading.Timer timer; volatile bool running,recalibrating,operationCancelled,masterEnabled,fishingEnabled,fishingStopRequested,trainerRunning,slimeEnabled,monkEnabled;
         bool finalDisposeStarted,ammoStatusSubscribed,suppressAttachCombo,suppressProfileCombo,resumeTransition,hotkeysLoaded,hookInstalled;readonly object monitorGate=new object(),pushSnapshotGate=new object(); readonly HashSet<string> resizeRedetectAttempted=new HashSet<string>();
-        readonly AutoFishingController fishingController=new AutoFishingController(); readonly TrainerInputController trainerInput=new TrainerInputController(); readonly PushLootController pushLootController=new PushLootController(); readonly SlimeTrainerController slimeController=new SlimeTrainerController(); readonly MonkTrainerController monkController=new MonkTrainerController(); readonly GeneralController generalController=new GeneralController(); readonly EatFoodController eatFoodController=new EatFoodController(); readonly AlarmController alarmController=new AlarmController(); readonly AlarmController logoutController=new AlarmController(); readonly BattleListDetector battleListDetector=new BattleListDetector();
+        readonly AutoFishingController fishingController=new AutoFishingController(); readonly TrainerInputController trainerInput=new TrainerInputController(); readonly PushLootController pushLootController=new PushLootController(); readonly SlimeTrainerController slimeController=new SlimeTrainerController(); readonly MonkTrainerController monkController=new MonkTrainerController(); readonly GeneralController generalController=new GeneralController(); readonly EatFoodController eatFoodController=new EatFoodController(); readonly AlarmController alarmController=new AlarmController(); readonly AlarmController logoutController=new AlarmController(); readonly MoveController moveController=new MoveController(); readonly BattleListDetector battleListDetector=new BattleListDetector();
         ClientSelectionOverlay activeOverlay; PointSelectionOverlay activePointOverlay; int tickBusy; TextBox debug;
-        Label profileInfo,pinIndicator,status=null,f12Help=null,hpInfo,mpInfo,hpState,mpState,fishingHotkeyHelp,trainerHotkeyHelp,fishingStatus,battleRegionState,slimeMotherState,slimeAttackState,slimeStatus,monkStatus,monkCalibrationState,ammoSourceState,ammoDestinationState,ammoStatus,pushLootDestinationState,pushLootStatus,pushLootHotkey,generalStatus,healStatus,eatFoodStatus,eatFoodPointState,alarmStatus,alarmRegionState,logoutStatus,logoutRegionState;
-        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled,eatFoodEnable,alarmEnable,logoutEnable; ComboBox attachCombo,slimeButton,profileCombo;         Button profileDelete,stopAllNow,eatFoodStart,alarmSelectRegion,logoutSelectRegion,detectBarsButton; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow,eatFoodInterval,alarmSensitivity,alarmCooldown,logoutSensitivity,logoutCooldown; TextBox monkTargetName; TableLayoutPanel ruleGrid; Button buyNowButton,activateStripButton;Label licenseExpiryLabel;
+        Label profileInfo,pinIndicator,status=null,f12Help=null,hpInfo,mpInfo,hpState,mpState,fishingHotkeyHelp,trainerHotkeyHelp,fishingStatus,battleRegionState,slimeMotherState,slimeAttackState,slimeStatus,monkStatus,monkCalibrationState,ammoSourceState,ammoDestinationState,ammoStatus,pushLootDestinationState,pushLootStatus,pushLootHotkey,generalStatus,healStatus,eatFoodStatus,eatFoodPointState,alarmStatus,alarmRegionState,logoutStatus,logoutRegionState,moveStatus,moveRegionState;
+        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled,eatFoodEnable,alarmEnable,logoutEnable,moveEnable; ComboBox attachCombo,slimeButton,profileCombo,moveKey1,moveKey2;         Button profileDelete,stopAllNow,eatFoodStart,alarmSelectRegion,logoutSelectRegion,moveSelectRegion,detectBarsButton; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow,eatFoodInterval,alarmSensitivity,alarmCooldown,logoutSensitivity,logoutCooldown,moveSensitivity,moveCooldown,moveInterval1,moveInterval2; TextBox monkTargetName; TableLayoutPanel ruleGrid; Button buyNowButton,activateStripButton;Label licenseExpiryLabel;
         CheckBox[] active=new CheckBox[3]; TextBox[] keys=new TextBox[3]; ComboBox[] manaMode=new ComboBox[3]; NumericUpDown[] threshold=new NumericUpDown[3],minimumMana=new NumericUpDown[3],cooldown=new NumericUpDown[3]; Label[] last=new Label[3];
         string[] lastRuleReason=new string[3];long[] lastRuleLogTicks=new long[3],sendFailureBackoffUntil=new long[3];
         CheckBox[] generalEnable=new CheckBox[4]; ComboBox[] generalKey=new ComboBox[4]; NumericUpDown[] generalInterval=new NumericUpDown[4]; ToolTip generalTooltip;
@@ -279,6 +279,7 @@ namespace UOPilotNew {
         const int LicenseReevaluationPeriodMs=60000;System.Threading.Timer licenseTimer;
         System.Threading.Timer alarmStatusTimer;
         System.Threading.Timer logoutStatusTimer;
+        System.Threading.Timer moveStatusTimer;
         readonly SpellInputController spellInputController=new SpellInputController();
         readonly GlobalKeyboardHook keyboardHook=new GlobalKeyboardHook();readonly GlobalHotkeyManager globalHotkeyManager;readonly HotkeyCaptureCoordinator hotkeyCaptureCoordinator=new HotkeyCaptureCoordinator();readonly AutomationSupervisor automationSupervisor;HotkeySettingsSave hotkeySettingsSave=Store.Save;TextBox[] hotkeyCapture=new TextBox[4];CheckBox[] hotkeyEnabled=new CheckBox[4];Label[] hotkeyState=new Label[4];string[] hotkeyEditorError={"","","",""};TextBox toolsHotkeyCapture;Label toolsHotkeyState;
         readonly EditionGate editionGate;readonly KeyAuthPlanProvider licenseProvider;Label[] editionNotices;Button[] activateButtons;MenuItem accountMenuLogoutItem;
@@ -436,6 +437,7 @@ namespace UOPilotNew {
             if(pushLootEnabled!=null)pushLootEnabled.Enabled=editionGate.IsAllowed(LicenseModule.Tools);
             if(eatFoodEnable!=null)eatFoodEnable.Enabled=editionGate.IsAllowed(LicenseModule.Tools);
             if(alarmEnable!=null)alarmEnable.Enabled=editionGate.IsAllowed(LicenseModule.Tools);
+            if(moveEnable!=null)moveEnable.Enabled=editionGate.IsAllowed(LicenseModule.Tools);
             UpdateLicenseAreaUi();
         }
         void UpdateLicenseAreaUi(){
@@ -736,8 +738,8 @@ namespace UOPilotNew {
             // Trava Mira e Alarme. Cada card/controles vive na sua TabPage.
             TableLayoutPanel root=Grid(1,1);root.Dock=DockStyle.Fill;root.Padding=new Padding(7);root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));page.Controls.Add(root);
             TabControl tabs=new TabControl();tabs.Name="toolsTabs";tabs.Dock=DockStyle.Fill;tabs.ItemSize=new Size(105,24);tabs.SizeMode=TabSizeMode.Fixed;
-            TabPage push=new TabPage("Push Loot"),eat=new TabPage("Eat Food"),alarm=new TabPage("Alarme"),logout=new TabPage("Deslogar");
-            tabs.TabPages.Add(push);tabs.TabPages.Add(eat);tabs.TabPages.Add(alarm);tabs.TabPages.Add(logout);
+            TabPage push=new TabPage("Push Loot"),eat=new TabPage("Eat Food"),alarm=new TabPage("Alarme"),logout=new TabPage("Deslogar"),move=new TabPage("Move");
+            tabs.TabPages.Add(push);tabs.TabPages.Add(eat);tabs.TabPages.Add(alarm);tabs.TabPages.Add(logout);tabs.TabPages.Add(move);
             root.Controls.Add(tabs,0,0);
             TableLayoutPanel pr=NarrowStack(push,300);pr.RowCount=9;
             Label title=NarrowLabel("Push Loot");title.Font=new Font(Font,FontStyle.Bold);title.Height=28;pr.Controls.Add(title,0,0);
@@ -752,6 +754,7 @@ namespace UOPilotNew {
             TableLayoutPanel er=NarrowStack(eat,230);er.RowCount=1;BuildEatFoodToolsCard(er,0);
             TableLayoutPanel ar=NarrowStack(alarm,270);ar.RowCount=1;BuildAlarmToolsCard(ar,0);
             TableLayoutPanel lr=NarrowStack(logout,270);lr.RowCount=1;BuildLogoutToolsCard(lr,0);
+            TableLayoutPanel mr=NarrowStack(move,320);mr.RowCount=1;BuildMoveToolsCard(mr,0);
         }
         // ---- Eat Food (aba Tools) ----
         void BuildEatFoodToolsCard(TableLayoutPanel root,int row){
@@ -790,6 +793,23 @@ namespace UOPilotNew {
             g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));logoutStatus=InfoLabel();logoutStatus.Height=42;logoutStatus.Text="Status: parado — selecione a região a vigiar";logoutStatus.TextAlign=ContentAlignment.TopLeft;logoutStatus.Padding=new Padding(8);g.Controls.Add(logoutStatus,0,4);g.SetColumnSpan(logoutStatus,2);
             root.Controls.Add(card,0,row);
         }
+        // ---- Move (aba Tools): vigia a região do battle (como o Alarme) e, a
+        // cada mudança, envia DOIS macros de tecla única em sequência:
+        // tecla1 → intervalo1 → tecla2 → intervalo2. Continua vigiando e
+        // re-dispara a cada mudança (decisão do usuário 1-a).
+        void BuildMoveToolsCard(TableLayoutPanel root,int row){
+            TableLayoutPanel g;GroupBox card=NarrowCard("Move (2 macros em sequência)",320,out g);
+            g.RowCount=8;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
+            moveEnable=new CheckBox();moveEnable.Text="Move";moveEnable.Dock=DockStyle.Fill;moveEnable.Padding=new Padding(4,0,0,0);moveEnable.CheckedChanged+=MoveEnableChanged;g.Controls.Add(moveEnable,0,0);g.SetColumnSpan(moveEnable,2);
+            TableLayoutPanel regionRow=Grid(2,1);regionRow.Dock=DockStyle.Fill;regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));moveSelectRegion=TrainerButton("Selecionar região");moveSelectRegion.Click+=delegate{SelectMoveRegion();};regionRow.Controls.Add(moveSelectRegion,0,0);moveRegionState=InfoLabel();moveRegionState.Dock=DockStyle.Fill;regionRow.Controls.Add(moveRegionState,1,0);AddNarrowField(g,1,"Região",regionRow);
+            moveSensitivity=new NumericUpDown();moveSensitivity.Minimum=1;moveSensitivity.Maximum=10;moveSensitivity.Value=2;moveSensitivity.MaximumSize=new Size(150,0);moveSensitivity.ValueChanged+=MoveSensitivityChanged;AddNarrowField(g,2,"Sensibilidade",moveSensitivity);
+            moveCooldown=new NumericUpDown();moveCooldown.Minimum=200;moveCooldown.Maximum=60000;moveCooldown.Value=2000;moveCooldown.Increment=200;moveCooldown.MaximumSize=new Size(150,0);moveCooldown.ValueChanged+=MoveCooldownChanged;AddNarrowField(g,3,"Cooldown ms",moveCooldown);
+            TableLayoutPanel keyRow1=Grid(2,1);keyRow1.Dock=DockStyle.Fill;keyRow1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));keyRow1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));moveKey1=new ComboBox();moveKey1.DropDownStyle=ComboBoxStyle.DropDown;moveKey1.AutoCompleteMode=AutoCompleteMode.SuggestAppend;moveKey1.AutoCompleteSource=AutoCompleteSource.ListItems;moveKey1.MaximumSize=new Size(120,0);AddKeyNames(moveKey1);moveKey1.TextChanged+=MoveChanged;keyRow1.Controls.Add(moveKey1,0,0);moveInterval1=new NumericUpDown();moveInterval1.Minimum=1;moveInterval1.Maximum=60000;moveInterval1.Value=1000;moveInterval1.Increment=50;moveInterval1.MaximumSize=new Size(120,0);moveInterval1.ValueChanged+=MoveChanged;keyRow1.Controls.Add(moveInterval1,1,0);AddNarrowField(g,4,"Tecla 1 + Intervalo 1 ms",keyRow1);
+            TableLayoutPanel keyRow2=Grid(2,1);keyRow2.Dock=DockStyle.Fill;keyRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));keyRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));moveKey2=new ComboBox();moveKey2.DropDownStyle=ComboBoxStyle.DropDown;moveKey2.AutoCompleteMode=AutoCompleteMode.SuggestAppend;moveKey2.AutoCompleteSource=AutoCompleteSource.ListItems;moveKey2.MaximumSize=new Size(120,0);AddKeyNames(moveKey2);moveKey2.TextChanged+=MoveChanged;keyRow2.Controls.Add(moveKey2,0,0);moveInterval2=new NumericUpDown();moveInterval2.Minimum=1;moveInterval2.Maximum=60000;moveInterval2.Value=1000;moveInterval2.Increment=50;moveInterval2.MaximumSize=new Size(120,0);moveInterval2.ValueChanged+=MoveChanged;keyRow2.Controls.Add(moveInterval2,1,0);AddNarrowField(g,5,"Tecla 2 + Intervalo 2 ms",keyRow2);
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));moveStatus=InfoLabel();moveStatus.Height=42;moveStatus.Text="Status: parado — selecione a região a vigiar";moveStatus.TextAlign=ContentAlignment.TopLeft;moveStatus.Padding=new Padding(8);g.Controls.Add(moveStatus,0,6);g.SetColumnSpan(moveStatus,2);
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));Label hint=NarrowLabel("A cada mudança no battle: tecla1 → intervalo1 → tecla2 → intervalo2");hint.ForeColor=Color.FromArgb(158,151,135);g.Controls.Add(hint,0,7);g.SetColumnSpan(hint,2);
+            root.Controls.Add(card,0,row);
+        }
 
         void BuildHotkeysNarrow(Control page){TableLayoutPanel root=NarrowStack(page,430);root.RowCount=3;Label help=NarrowLabel("STOP ALL é fixo em F12. Só esta hotkey é editável:");help.Height=36;root.Controls.Add(help,0,0);TableLayoutPanel stopG;GroupBox stopCard=NarrowCard("Stop All — fixo",96,out stopG);stopG.RowCount=2;stopG.RowStyles.Add(new RowStyle(SizeType.Absolute,32));Label fixedText=NarrowLabel("F12 — parada de emergência (não pode mudar)");fixedText.Font=new Font(Font,FontStyle.Bold);fixedText.ForeColor=Color.FromArgb(255,138,132);stopG.Controls.Add(fixedText,0,0);stopG.SetColumnSpan(fixedText,2);Label fixedState=NarrowLabel("Registrado automaticamente; prioridade máxima");fixedState.ForeColor=Color.FromArgb(224,168,57);stopG.Controls.Add(fixedState,0,1);stopG.SetColumnSpan(fixedState,2);root.Controls.Add(stopCard,0,1);TableLayoutPanel g;GroupBox card=NarrowCard("Pause/Retomar exceto Heal",112,out g);g.RowCount=3;hotkeyEnabled[1]=new CheckBox();hotkeyEnabled[1].Text="Ativa — Pause/Retomar exceto Heal";hotkeyEnabled[1].Tag=1;hotkeyEnabled[1].Dock=DockStyle.Fill;hotkeyEnabled[1].CheckedChanged+=delegate(object sender,EventArgs e){if(loadingUi)return;CheckBox box=(CheckBox)sender;if(!box.Checked)DisableHotkey((int)box.Tag,false);};g.Controls.Add(hotkeyEnabled[1],0,0);g.SetColumnSpan(hotkeyEnabled[1],2);hotkeyCapture[1]=new TextBox();hotkeyCapture[1].ReadOnly=true;hotkeyCapture[1].Tag=1;hotkeyCapture[1].Cursor=Cursors.Hand;hotkeyCapture[1].KeyDown+=HotkeyCaptureKeyDown;AddNarrowField(g,1,"Atalho",hotkeyCapture[1]);hotkeyState[1]=NarrowLabel("");hotkeyState[1].ForeColor=Color.FromArgb(224,168,57);g.Controls.Add(hotkeyState[1],0,2);g.SetColumnSpan(hotkeyState[1],2);root.Controls.Add(card,0,2);}
 
@@ -797,7 +817,7 @@ namespace UOPilotNew {
         void BuildDebug(Control page){debug=new TextBox();debug.Multiline=true;debug.ReadOnly=true;debug.WordWrap=true;debug.ScrollBars=ScrollBars.Vertical;debug.Dock=DockStyle.Fill;Button clear=new ClassicButton();clear.Text="Limpar";clear.Dock=DockStyle.Bottom;clear.Height=30;clear.Click+=delegate{debug.Clear();};hpInfo=new Label();mpInfo=new Label();hpInfo.Dock=DockStyle.Top;mpInfo.Dock=DockStyle.Top;hpInfo.Height=38;mpInfo.Height=38;page.Controls.Add(debug);page.Controls.Add(clear);page.Controls.Add(mpInfo);page.Controls.Add(hpInfo);}
         void NavigationClick(object sender,EventArgs e){Button button=sender as Button;if(button==null||!(button.Tag is int))return;SelectContent((int)button.Tag);}
         void SelectContent(int index){if(index<0||index>=contentPanels.Length)return;for(int i=0;i<contentPanels.Length;i++){bool chosen=i==index;contentPanels[i].Visible=chosen;contentPanels[i].TabStop=chosen;if(navigationButtons[i]!=null)navigationButtons[i].Selected=chosen;}selectedContentIndex=index;contentPanels[index].BringToFront();contentPanels[index].Visible=true;RefreshNavigationActivity();}
-        void RefreshNavigationActivity(){if(navigationButtons[0]==null)return;navigationButtons[0].Activity=generalController.IsRunning&&AnyGeneralEnabled()?NavActivity.Running:NavActivity.None;navigationButtons[1].Activity=running?NavActivity.Running:masterEnabled?NavActivity.Warning:NavActivity.None;navigationButtons[2].Activity=fishingController.IsRunning?NavActivity.Running:NavActivity.None;navigationButtons[3].Activity=trainerRunning||slimeController.IsRunning||monkController.IsRunning?NavActivity.Running:(slimeEnabled||monkEnabled?NavActivity.Armed:NavActivity.None);navigationButtons[4].Activity=pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning?NavActivity.Running:currentProfile!=null&&(currentProfile.Tools.PushLoot.Enabled||currentProfile.Tools.EatFoodEnabled||currentProfile.Tools.AlarmEnabled||currentProfile.Tools.LogoutEnabled)?NavActivity.Armed:NavActivity.None;navigationButtons[0].IndicatorVisible=true;navigationButtons[0].IndicatorOn=generalController.IsRunning&&AnyGeneralEnabled();navigationButtons[1].IndicatorVisible=true;navigationButtons[1].IndicatorOn=masterEnabled;navigationButtons[2].IndicatorVisible=true;navigationButtons[2].IndicatorOn=fishingController.IsRunning;navigationButtons[3].IndicatorVisible=true;navigationButtons[3].IndicatorOn=false;navigationButtons[4].IndicatorVisible=true;navigationButtons[4].IndicatorOn=pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning;navigationButtons[5].IndicatorVisible=false;navigationButtons[6].IndicatorVisible=false;bool conflict=false;for(int i=0;i<4;i++)conflict|=globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.Conflict||globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.InternalConflict;navigationButtons[5].Activity=hotkeyCaptureCoordinator.IsCapturing?NavActivity.Warning:conflict?NavActivity.Fault:NavActivity.None;navigationButtons[6].Activity=NavActivity.None;}
+        void RefreshNavigationActivity(){if(navigationButtons[0]==null)return;navigationButtons[0].Activity=generalController.IsRunning&&AnyGeneralEnabled()?NavActivity.Running:NavActivity.None;navigationButtons[1].Activity=running?NavActivity.Running:masterEnabled?NavActivity.Warning:NavActivity.None;navigationButtons[2].Activity=fishingController.IsRunning?NavActivity.Running:NavActivity.None;navigationButtons[3].Activity=trainerRunning||slimeController.IsRunning||monkController.IsRunning?NavActivity.Running:(slimeEnabled||monkEnabled?NavActivity.Armed:NavActivity.None);navigationButtons[4].Activity=pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning||moveController.IsRunning?NavActivity.Running:currentProfile!=null&&(currentProfile.Tools.PushLoot.Enabled||currentProfile.Tools.EatFoodEnabled||currentProfile.Tools.AlarmEnabled||currentProfile.Tools.LogoutEnabled||currentProfile.Tools.Move.Enabled)?NavActivity.Armed:NavActivity.None;navigationButtons[0].IndicatorVisible=true;navigationButtons[0].IndicatorOn=generalController.IsRunning&&AnyGeneralEnabled();navigationButtons[1].IndicatorVisible=true;navigationButtons[1].IndicatorOn=masterEnabled;navigationButtons[2].IndicatorVisible=true;navigationButtons[2].IndicatorOn=fishingController.IsRunning;navigationButtons[3].IndicatorVisible=true;navigationButtons[3].IndicatorOn=false;navigationButtons[4].IndicatorVisible=true;navigationButtons[4].IndicatorOn=pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning||moveController.IsRunning;navigationButtons[5].IndicatorVisible=false;navigationButtons[6].IndicatorVisible=false;bool conflict=false;for(int i=0;i<4;i++)conflict|=globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.Conflict||globalHotkeyManager.Status((GlobalHotkeyAction)i)==GlobalHotkeyStatus.InternalConflict;navigationButtons[5].Activity=hotkeyCaptureCoordinator.IsCapturing?NavActivity.Warning:conflict?NavActivity.Fault:NavActivity.None;navigationButtons[6].Activity=NavActivity.None;}
         void ThemeControls(Control parent){foreach(Control c in parent.Controls){if(c is ClassicNavButton){ThemeControls(c);continue;}if(c is TextBox||c is ComboBox||c is NumericUpDown){c.BackColor=Color.FromArgb(242,235,216);c.ForeColor=Color.FromArgb(23,23,19);}else if(c is Button){if(Object.ReferenceEquals(c,stopAllNow)){c.BackColor=Color.FromArgb(160,26,26);c.ForeColor=Color.White;((Button)c).FlatStyle=FlatStyle.Flat;((Button)c).FlatAppearance.BorderColor=Color.FromArgb(210,80,80);}else if(Object.ReferenceEquals(c,buyNowButton)){c.BackColor=Color.FromArgb(41,121,255);c.ForeColor=Color.White;((Button)c).FlatStyle=FlatStyle.Flat;((Button)c).FlatAppearance.BorderColor=Color.FromArgb(70,150,255);}else{c.BackColor=Color.FromArgb(70,66,56);c.ForeColor=Color.FromArgb(242,235,216);((Button)c).FlatStyle=FlatStyle.Flat;((Button)c).FlatAppearance.BorderColor=Color.FromArgb(119,112,95);}}else if(c is TabPage||c is TableLayoutPanel||c is GroupBox||c is Panel){if(!(c is ClassicBevelPanel))c.BackColor=Color.FromArgb(53,51,44);c.ForeColor=Color.FromArgb(242,235,216);}else if(c is Label||c is CheckBox){Color f=c.ForeColor;if(f==Color.DarkGreen)c.ForeColor=Color.FromArgb(143,209,127);else if(f==Color.DarkRed)c.ForeColor=Color.FromArgb(255,138,132);else if(!Object.ReferenceEquals(c,hpState)&&!Object.ReferenceEquals(c,mpState)&&!Object.ReferenceEquals(c,f12Help)){if(f==Color.Gray||f==SystemColors.GrayText)c.ForeColor=Color.FromArgb(158,151,135);else if(f==SystemColors.ControlText||f==Color.DarkBlue)c.ForeColor=Color.FromArgb(242,235,216);}}ThemeControls(c);}}
         internal void SelectContentForSmoke(int index){SelectContent(index);Application.DoEvents();}
         internal bool ScrollPageToEndForSmoke(int index){
@@ -1255,6 +1275,14 @@ namespace UOPilotNew {
             if(logoutEnable!=null)t.LogoutEnabled=logoutEnable.Checked;
             if(logoutSensitivity!=null)t.LogoutSensitivity=(int)logoutSensitivity.Value;
             if(logoutCooldown!=null)t.LogoutCooldownMs=(int)logoutCooldown.Value;
+            if(t.Move==null)t.Move=new MoveSettings();
+            if(moveEnable!=null)t.Move.Enabled=moveEnable.Checked;
+            if(moveSensitivity!=null)t.Move.Sensitivity=(int)moveSensitivity.Value;
+            if(moveCooldown!=null)t.Move.CooldownMs=(int)moveCooldown.Value;
+            if(moveKey1!=null)t.Move.Key1Name=moveKey1.Text!=null?moveKey1.Text.Trim():"";
+            if(moveInterval1!=null)t.Move.Interval1Ms=(int)moveInterval1.Value;
+            if(moveKey2!=null)t.Move.Key2Name=moveKey2.Text!=null?moveKey2.Text.Trim():"";
+            if(moveInterval2!=null)t.Move.Interval2Ms=(int)moveInterval2.Value;
             
         }
         void UpdateToolsUi(){
@@ -1264,13 +1292,15 @@ namespace UOPilotNew {
             bool startsAllowed=StartsAllowed(LicenseModule.Tools);
             if(eatFoodPointState!=null){bool sel=t.EatFoodPoint!=null&&t.EatFoodPoint.Set;eatFoodPointState.Text=sel?"SELECIONADO":"";eatFoodPointState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(eatFoodPointState,sel?FishingPointText(t.EatFoodPoint):"Selecione o slot da food");}
             if(alarmRegionState!=null){bool sel=t.AlarmRegion!=null&&t.AlarmRegion.Set;alarmRegionState.Text=sel?"SELECIONADO":"";alarmRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(alarmRegionState,sel?FishingAreaText(t.AlarmRegion):"Selecione a região do alarme");}
-            if(logoutRegionState!=null){bool sel=t.LogoutRegion!=null&&t.LogoutRegion.Set;logoutRegionState.Text=sel?"SELECIONADO":"";logoutRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(logoutRegionState,sel?FishingAreaText(t.LogoutRegion):"Selecione a região do Deslogar");}
+            if(logoutRegionState!=null){bool sel=t.LogoutRegion!=null&&t.LogoutRegion.Set;logoutRegionState.Text=sel?"SELECIONADO":"";logoutRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(logoutRegionState,sel?FishingAreaText(t.LogoutRegion):"Selecione a região do Deslogar");}
+            if(moveRegionState!=null){bool sel=t.Move!=null&&t.Move.Region!=null&&t.Move.Region.Set;moveRegionState.Text=sel?"SELECIONADO":"";moveRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(moveRegionState,sel?FishingAreaText(t.Move.Region):"Selecione a região do Move");}
             
             
             SetSelectionButtonsEnabled(contentPanels[4],startsAllowed);
             if(eatFoodEnable!=null)eatFoodEnable.Enabled=startsAllowed;
             if(alarmEnable!=null)alarmEnable.Enabled=startsAllowed;
             if(logoutEnable!=null)logoutEnable.Enabled=startsAllowed;
+            if(moveEnable!=null)moveEnable.Enabled=startsAllowed;
 
 
             
@@ -1279,6 +1309,12 @@ namespace UOPilotNew {
             if(alarmCooldown!=null)alarmCooldown.Enabled=startsAllowed;
             if(logoutSensitivity!=null)logoutSensitivity.Enabled=startsAllowed;
             if(logoutCooldown!=null)logoutCooldown.Enabled=startsAllowed;
+            if(moveSensitivity!=null)moveSensitivity.Enabled=startsAllowed;
+            if(moveCooldown!=null)moveCooldown.Enabled=startsAllowed;
+            if(moveKey1!=null)moveKey1.Enabled=startsAllowed;
+            if(moveInterval1!=null)moveInterval1.Enabled=startsAllowed;
+            if(moveKey2!=null)moveKey2.Enabled=startsAllowed;
+            if(moveInterval2!=null)moveInterval2.Enabled=startsAllowed;
 
 
             if(eatFoodStart!=null){bool run=eatFoodController.IsRunning;eatFoodStart.Text=run?"Parar":"Iniciar";eatFoodStart.Enabled=run||(startsAllowed&&profileActive);}
@@ -1286,11 +1322,12 @@ namespace UOPilotNew {
             // nunca a preferência do perfil. Isso garante que desmarcar permanece desmarcado
             // (o perfil pode ficar dessincronizado após o usuário desmarcar ou o módulo parar
             // sozinho) e que o worker parado não "re-marca" a caixa.
-            bool eatRunning=eatFoodController.IsRunning,alarmRunning=alarmController.IsRunning,logoutRunning=logoutController.IsRunning;
+            bool eatRunning=eatFoodController.IsRunning,alarmRunning=alarmController.IsRunning,logoutRunning=logoutController.IsRunning,moveRunning=moveController.IsRunning;
 
             if(eatFoodEnable!=null&&eatFoodEnable.Checked!=eatRunning){loadingUi=true;try{eatFoodEnable.Checked=eatRunning;}finally{loadingUi=false;}}
             if(alarmEnable!=null&&alarmEnable.Checked!=alarmRunning){loadingUi=true;try{alarmEnable.Checked=alarmRunning;}finally{loadingUi=false;}}
             if(logoutEnable!=null&&logoutEnable.Checked!=logoutRunning){loadingUi=true;try{logoutEnable.Checked=logoutRunning;}finally{loadingUi=false;}}
+            if(moveEnable!=null&&moveEnable.Checked!=moveRunning){loadingUi=true;try{moveEnable.Checked=moveRunning;}finally{loadingUi=false;}}
 
             
             RefreshHotkeyUi();
@@ -1310,6 +1347,14 @@ namespace UOPilotNew {
                 if(logoutEnable!=null)logoutEnable.Checked=t.LogoutEnabled;
                 if(logoutSensitivity!=null)logoutSensitivity.Value=t.LogoutSensitivity;
                 if(logoutCooldown!=null)logoutCooldown.Value=t.LogoutCooldownMs;
+                if(t.Move==null)t.Move=new MoveSettings();
+                if(moveEnable!=null)moveEnable.Checked=t.Move.Enabled;
+                if(moveSensitivity!=null)moveSensitivity.Value=t.Move.Sensitivity;
+                if(moveCooldown!=null)moveCooldown.Value=t.Move.CooldownMs;
+                if(moveKey1!=null)moveKey1.Text=t.Move.Key1Name;
+                if(moveInterval1!=null)moveInterval1.Value=t.Move.Interval1Ms;
+                if(moveKey2!=null)moveKey2.Text=t.Move.Key2Name;
+                if(moveInterval2!=null)moveInterval2.Value=t.Move.Interval2Ms;
 
 
 
@@ -1605,6 +1650,102 @@ namespace UOPilotNew {
             }
             UpdateToolsUi();
         }
+        // ---- Move (aba Tools): vigia a região do battle como o Alarme e, a
+        // cada mudança, envia DOIS macros de tecla única em sequência:
+        // tecla1 → intervalo1 → tecla2 → intervalo2. Continua vigiando e
+        // re-dispara (decisão do usuário 1-a).
+        void SetMoveEnable(bool value){
+            if(value&&!editionGate.IsAllowed(LicenseModule.Tools)){moveEnabled=false;if(moveStatus!=null)moveStatus.Text="Status: "+EditionGate.BlockMessage;value=false;}
+            else if(value&&automationSupervisor.BlocksNonHealStarts&&!resumeTransition){moveEnabled=false;if(moveStatus!=null)moveStatus.Text="Status: Pausado";value=false;}
+            else moveEnabled=value;
+            if(moveEnable!=null&&moveEnable.Checked!=value){loadingUi=true;try{moveEnable.Checked=value;}finally{loadingUi=false;}}
+        }
+        void MoveEnableChanged(object sender,EventArgs e){
+            if(loadingUi||currentProfile==null)return;
+            moveEnabled=moveEnable.Checked;
+            if(moveEnabled)StartMove();else StopMove("checkbox desmarcada");
+            SyncTools();string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar Move: "+ShortError(error));
+        }
+        void StartMove(){
+            if(EditionBlocked(LicenseModule.Tools,moveStatus,"Move")){SetMoveEnable(false);return;}
+            if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SetMoveEnable(false);if(moveStatus!=null)moveStatus.Text="Status: início bloqueado durante Pause/Fault";return;}
+            SyncTools();
+            Rectangle client;uint pid;
+            if(!profileActive||!Valid(target,out pid)||pid!=targetPid||!Native.Client(target,out client)){SetMoveEnable(false);moveStatus.Text="Status: alvo/perfil inválido — zero input";return;}
+            ToolsSettings t=currentProfile.Tools;
+            if(t.Move==null)t.Move=new MoveSettings();
+            if(t.Move.Region==null||!t.Move.Region.Set){
+                SelectMoveRegion();
+                t=currentProfile.Tools;
+                if(t.Move==null)t.Move=new MoveSettings();
+                if(t.Move.Region==null||!t.Move.Region.Set){SetMoveEnable(false);moveStatus.Text="Status: seleção cancelada — marque e selecione a região do Move";return;}
+            }
+            // Tecla única (como General): resolve o VK a partir do nome digitado.
+            string n1=t.Move.Key1Name!=null?t.Move.Key1Name.Trim():"",n2=t.Move.Key2Name!=null?t.Move.Key2Name.Trim():"";
+            int v1=GeneralController.KeyVkFor(n1),v2=GeneralController.KeyVkFor(n2);
+            if(v1<0||v2<0){SetMoveEnable(false);moveStatus.Text="Status: tecla inválida — use F1-F12, A-Z, 0-9 ou teclas especiais";return;}
+            operationCancelled=false;
+            long expected=Interlocked.Read(ref generation);
+            string error;
+            if(!moveController.Start(target,targetPid,client,t.Move.Region,t.Move.Sensitivity,t.Move.CooldownMs,(ushort)v1,t.Move.Interval1Ms,(ushort)v2,t.Move.Interval2Ms,expected,
+                delegate{return Interlocked.Read(ref generation);},
+                delegate{return operationCancelled||!moveEnabled||automationSupervisor.BlocksNonHealStarts;},
+                out error)){
+                SetMoveEnable(false);moveStatus.Text="Status: início recusado — "+error;return;
+            }
+            if(moveStatus!=null)moveStatus.Text="Status: vigiando região — a cada mudança envia tecla1 → intervalo1 → tecla2 → intervalo2";
+            if(moveStatusTimer==null)moveStatusTimer=new System.Threading.Timer(MoveStatusTick,null,400,400);
+            UpdateToolsUi();
+        }
+        bool StopMove(string why){
+            if(moveStatusTimer!=null){moveStatusTimer.Dispose();moveStatusTimer=null;}
+            bool ok=moveController.Stop();
+            if(moveStatus!=null)moveStatus.Text=ok?"Status: parado — "+why:"Status: CRÍTICA — worker/cleanup Move pendente; STOP ALL tentará novamente";
+            UpdateToolsUi();
+            return ok;
+        }
+        void MoveStatusTick(object state){
+            if(InvokeRequired){try{BeginInvoke(new Action(delegate{MoveStatusTick(state);}));}catch{}return;}
+            if(moveController.IsRunning&&moveStatus!=null){
+                string lastError=moveController.LastError;
+                if(lastError!=null&&lastError.Length>0)moveStatus.Text="Status: vigiando — "+lastError;
+            }
+        }
+        void MoveSensitivityChanged(object sender,EventArgs e){
+            if(loadingUi||currentProfile==null)return;
+            if(currentProfile.Tools.Move==null)currentProfile.Tools.Move=new MoveSettings();
+            currentProfile.Tools.Move.Sensitivity=(int)moveSensitivity.Value;
+            moveController.SetSensitivity((int)moveSensitivity.Value);
+            string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar sensibilidade do Move: "+ShortError(error));
+        }
+        void MoveCooldownChanged(object sender,EventArgs e){
+            if(loadingUi||currentProfile==null)return;
+            if(currentProfile.Tools.Move==null)currentProfile.Tools.Move=new MoveSettings();
+            currentProfile.Tools.Move.CooldownMs=(int)moveCooldown.Value;
+            moveController.SetCooldownMs((int)moveCooldown.Value);
+            string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar cooldown do Move: "+ShortError(error));
+        }
+        void MoveChanged(object sender,EventArgs e){
+            if(loadingUi||currentProfile==null)return;
+            SyncTools();string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar teclas/intervalos do Move: "+ShortError(error));
+        }
+        void SelectMoveRegion(){
+            if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SelectionBlockedStatus(moveStatus);return;}
+            StopMove("seleção de região");
+            Rectangle client;if(!TrainerClient(out client)){moveStatus.Text="Status: cliente inválido — zero input";return;}
+            long expected=Interlocked.Read(ref generation);
+            Log("Move: arraste a box ao redor da região do battle a vigiar; a cada mudança envia tecla1 → intervalo1 → tecla2 → intervalo2. Esc/F12 cancela.");
+            using(ClientSelectionOverlay overlay=new ClientSelectionOverlay(client,"região do Move",8,8,"Move: arraste a box ao redor da região do battle. A cada mudança envia tecla1 → intervalo1 → tecla2 → intervalo2. Esc/F12 cancela.")){
+                activeOverlay=overlay;DialogResult result=overlay.ShowDialog(this);activeOverlay=null;
+                Rectangle now;
+                if(result!=DialogResult.OK||expected!=Interlocked.Read(ref generation)||!TrainerClient(out now)||now!=client){moveStatus.Text="Status: seleção cancelada/cliente mudou";return;}
+                Rectangle r=overlay.Selected;
+                if(currentProfile.Tools.Move==null)currentProfile.Tools.Move=new MoveSettings();
+                currentProfile.Tools.Move.Region=new NormalizedClientRectangle{Set=true,X=(float)r.X/client.Width,Y=(float)r.Y/client.Height,W=(float)r.Width/client.Width,H=(float)r.Height/client.Height,ReferenceWidth=client.Width,ReferenceHeight=client.Height};
+                string error;if(!Store.Save(cfg,out error))moveStatus.Text="Status: região aplicada, persistência falhou — "+ShortError(error);else moveStatus.Text="Status: região selecionada";
+            }
+            UpdateToolsUi();
+        }
         void SelectFishingPoint(bool rod){if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SelectionBlockedStatus(fishingStatus);return;}SetMaster(false);SetFishingEnable(false);StopFishing(true,rod?"seleção de ponto":"seleção de área");if(running)Stop("seleção do Auto Fishing");operationCancelled=false;Interlocked.Increment(ref generation);uint pid;Rectangle client;if(!profileActive||!Valid(target,out pid)||pid!=targetPid||!Native.Client(target,out client)){Log("Seleção recusada: anexe um DeusOld visível e não minimizado.");fishingStatus.Text="Status: alvo inválido para seleção";return;}long expected=Interlocked.Read(ref generation);if(rod){Log("Seleção de Fishing Rod: clique no ponto; Esc/F12 cancela.");using(PointSelectionOverlay overlay=new PointSelectionOverlay(client,"Fishing Rod")){activePointOverlay=overlay;DialogResult result=overlay.ShowDialog(this);activePointOverlay=null;if(result!=DialogResult.OK||operationCancelled){Log("Seleção de ponto cancelada; valor anterior preservado.");return;}uint currentPid;Rectangle now;if(expected!=Interlocked.Read(ref generation)||!Valid(target,out currentPid)||currentPid!=targetPid||!Native.Client(target,out now)||now!=client){Log("Seleção de ponto rejeitada: alvo/cliente mudou durante o overlay.");return;}Point p=overlay.Selected;currentProfile.Fishing.Rod=new NormalizedClientPoint{Set=true,X=client.Width<=1?0:(float)p.X/(client.Width-1),Y=client.Height<=1?0:(float)p.Y/(client.Height-1),ReferenceWidth=client.Width,ReferenceHeight=client.Height};}}else{Log("Seleção de Água/Mar: arraste uma box sobre o cliente (mínimo 8x8); Esc/F12 cancela.");using(ClientSelectionOverlay overlay=new ClientSelectionOverlay(client,"Água/Mar",8,8,"Água/Mar: arraste uma box (mínimo 8x8). Esc/F12 cancela.")){activeOverlay=overlay;DialogResult result=overlay.ShowDialog(this);activeOverlay=null;if(result!=DialogResult.OK||operationCancelled){Log("Seleção de área cancelada; valor anterior preservado.");return;}uint currentPid;Rectangle now;if(expected!=Interlocked.Read(ref generation)||!Valid(target,out currentPid)||currentPid!=targetPid||!Native.Client(target,out now)||now!=client){Log("Seleção de área rejeitada: alvo/cliente mudou durante o overlay.");return;}Rectangle r=overlay.Selected;if(r.Width<8||r.Height<8){Log("Seleção de área rejeitada: mínimo 8x8.");return;}currentProfile.Fishing.WaterArea=new NormalizedClientRectangle{Set=true,X=(float)r.X/client.Width,Y=(float)r.Y/client.Height,W=(float)r.Width/client.Width,H=(float)r.Height/client.Height,ReferenceWidth=client.Width,ReferenceHeight=client.Height};}}Save();UpdateFishingPointStates();fishingStatus.Text="Status: "+(rod?"Fishing Rod":"Água/Mar")+" salvo";Log((rod?"Fishing Rod":"Área Água/Mar")+" salvo em coordenadas normalizadas.");}
         AutoFishingSnapshot FishingSnapshot(){FishingSettings f=currentProfile.Fishing;long expected=Interlocked.Read(ref generation);return new AutoFishingSnapshot(target,targetPid,expected,f.Rod,f.WaterArea,f.RodToWaterDelayMs,f.CycleIntervalMs,f.CycleLimit,delegate{return Interlocked.Read(ref generation);},delegate{return fishingStopRequested||!fishingEnabled;},delegate{return running;},FishingStatusChanged);}
         void StartFishing(bool oneCycle){if(EditionBlocked(LicenseModule.AutoFishing,fishingStatus,"Auto Fishing"))return;if(automationSupervisor.BlocksNonHealStarts&&!resumeTransition){SelectionBlockedStatus(fishingStatus);return;}SyncFishing();if(!profileActive){Log("Auto Fishing recusado: nenhum perfil ativo.");return;}if(!fishingEnabled){Log("Auto Fishing recusado: marque Ativar.");return;}uint pid;if(!Valid(target,out pid)||pid!=targetPid){SetFishingEnable(false);Log("Auto Fishing recusado: alvo invalido; Ativar desligado.");return;}StopGeneral("Auto Fishing iniciado");SetSlimeEnable(false);StopSlime("Auto Fishing iniciado");SetMonkEnable(false);StopMonk("Auto Fishing iniciado");StopTrainer("Auto Fishing iniciado");fishingStopRequested=false;operationCancelled=false;string error;AutoFishingSnapshot snapshot=FishingSnapshot();bool started=oneCycle?fishingController.StartOneCycle(snapshot,out error):fishingController.Start(snapshot,out error);if(!started){SetFishingEnable(false);fishingStatus.Text="Status: inicio recusado - "+error;Log("Auto Fishing recusado: "+error);return;}UpdateFishingControls();Log(oneCycle?"Teste de 1 ciclo iniciado.":"Auto Fishing continuo iniciado em execucao ilimitada.");}
@@ -1670,7 +1811,7 @@ namespace UOPilotNew {
         void Start(){if(!editionGate.IsAllowed(LicenseModule.Heal)){Log("Heal: "+EditionGate.BlockMessage);if(healStatus!=null)healStatus.Text="Heal — "+EditionGate.BlockMessage;return;}SyncRules();if(running){SetHealStatus("Heal ativo");return;}string acquireError;long expected=Interlocked.Read(ref generation);if(!spellInputController.Start(expected,delegate{return StopSpellsOwned("transição global");},out acquireError)){running=false;SetHealStatus("Heal aguardando: início falhou — "+acquireError);return;}lock(monitorGate){if(timer!=null)timer.Dispose();operationCancelled=false;running=true;timer=new System.Threading.Timer(Tick,null,0,200);}for(int i=0;i<3;i++){Rule r=currentProfile.Rules[i];UiLast(i,r.Active?"aguardando":"inativa");if(r.Active)Log("Heal "+(i+1)+" ativo: "+KeyText(r)+" | Vida <= "+r.HpThresholdPercent+"% | Mana "+r.ManaMode+" "+r.MinimumMana+" | "+r.Cooldown+" ms.");}SetHealStatus("Heal ativo");Log("Heal iniciado em coexistência com o modo não-Heal ativo para o perfil "+currentProfile.Name+".");}
         bool StopSpellsOwned(string why){running=false;operationCancelled=true;lock(monitorGate){if(timer!=null){timer.Dispose();timer=null;}}bool released=spellInputController.Stop();Log(released?"Monitoramento/Magias parado: "+why:"CRÍTICA: Magias não confirmou cleanup; owner preservado — "+why);return released;}
         void Stop(string why){StopSpellsOwned(why);}
-        void StopAllF12(){automationSupervisor.StopAll();bool hadWork=running||recalibrating||pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning||fishingController.IsRunning||trainerRunning||slimeController.IsRunning||monkController.IsRunning||generalController.IsRunning||activeOverlay!=null||activePointOverlay!=null;StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();bool pushStopped=StopPushLoot("STOP ALL");bool eatStopped=StopEatFood("STOP ALL");bool alarmStopped=StopAlarm("STOP ALL");bool logoutStopped=StopLogout("STOP ALL");bool spellsStopped=StopSpellsOwned("STOP ALL");bool fishingStopped=StopFishing(true,"STOP ALL");bool slimeStopped=StopSlime("STOP ALL");bool monkStopped=StopMonk("STOP ALL");bool trainerReleased=StopTrainer("STOP ALL");bool generalStopped=StopGeneral("STOP ALL");string coordinatorError;bool globalStopped=AutomationRuntime.Coordinator.CancelAll(out coordinatorError);if(!pushStopped||!spellsStopped||!fishingStopped||!trainerReleased||!slimeStopped||!monkStopped||!generalStopped||!eatStopped||!alarmStopped||!logoutStopped)Log("STOP ALL: CRÍTICA — parada/cleanup pendente:"+(!pushStopped?" Push Loot":"")+(!spellsStopped?" Heal":"")+(!fishingStopped?" Fishing":"")+(!trainerReleased?" Trainer":"")+(!slimeStopped?" Slime":"")+(!monkStopped?" Monk":"")+(!generalStopped?" General":"")+(!eatStopped?" Eat Food":"")+(!alarmStopped?" Alarme":"")+(!logoutStopped?" Deslogar Char":"")+"; owner mantido.");else if(!globalStopped)Log("STOP ALL: owner preservado — "+coordinatorError);else Log(hadWork?"STOP ALL: módulos parados e input liberado":"STOP ALL: estado parado confirmado.");RefreshAutomationStateUi();}
+        void StopAllF12(){automationSupervisor.StopAll();bool hadWork=running||recalibrating||pushLootController.IsRunning||eatFoodController.IsRunning||alarmController.IsRunning||logoutController.IsRunning||moveController.IsRunning||fishingController.IsRunning||trainerRunning||slimeController.IsRunning||monkController.IsRunning||generalController.IsRunning||activeOverlay!=null||activePointOverlay!=null;StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();bool pushStopped=StopPushLoot("STOP ALL");bool eatStopped=StopEatFood("STOP ALL");bool alarmStopped=StopAlarm("STOP ALL");bool logoutStopped=StopLogout("STOP ALL");bool moveStopped=StopMove("STOP ALL");bool spellsStopped=StopSpellsOwned("STOP ALL");bool fishingStopped=StopFishing(true,"STOP ALL");bool slimeStopped=StopSlime("STOP ALL");bool monkStopped=StopMonk("STOP ALL");bool trainerReleased=StopTrainer("STOP ALL");bool generalStopped=StopGeneral("STOP ALL");string coordinatorError;bool globalStopped=AutomationRuntime.Coordinator.CancelAll(out coordinatorError);if(!pushStopped||!spellsStopped||!fishingStopped||!trainerReleased||!slimeStopped||!monkStopped||!generalStopped||!eatStopped||!alarmStopped||!logoutStopped||!moveStopped)Log("STOP ALL: CRÍTICA — parada/cleanup pendente:"+(!pushStopped?" Push Loot":"")+(!spellsStopped?" Heal":"")+(!fishingStopped?" Fishing":"")+(!trainerReleased?" Trainer":"")+(!slimeStopped?" Slime":"")+(!monkStopped?" Monk":"")+(!generalStopped?" General":"")+(!eatStopped?" Eat Food":"")+(!alarmStopped?" Alarme":"")+(!logoutStopped?" Deslogar Char":"")+(!moveStopped?" Move":"")+"; owner mantido.");else if(!globalStopped)Log("STOP ALL: owner preservado — "+coordinatorError);else Log(hadWork?"STOP ALL: módulos parados e input liberado":"STOP ALL: estado parado confirmado.");RefreshAutomationStateUi();}
         GlobalHotkeyModifiers PhysicalModifiers(){GlobalHotkeyModifiers m=GlobalHotkeyModifiers.None;if((Native.GetAsyncKeyState(0x11)&0x8000)!=0)m|=GlobalHotkeyModifiers.Ctrl;if((Native.GetAsyncKeyState(0x12)&0x8000)!=0)m|=GlobalHotkeyModifiers.Alt;if((Native.GetAsyncKeyState(0x10)&0x8000)!=0)m|=GlobalHotkeyModifiers.Shift;if((Native.GetAsyncKeyState(0x5B)&0x8000)!=0||(Native.GetAsyncKeyState(0x5C)&0x8000)!=0)m|=GlobalHotkeyModifiers.Win;return m;}
         void GlobalHotkeyTriggered(GlobalHotkeyAction action){if(action==GlobalHotkeyAction.PushLoot){if(!editionGate.IsAllowed(LicenseModule.Tools)){Ui(delegate{if(pushLootStatus!=null)pushLootStatus.Text="Status: "+EditionGate.BlockMessage;Log("Push Loot: "+EditionGate.BlockMessage);RefreshAutomationStateUi();});return;}Profile profile=currentProfile;if(profile==null||profile.Tools==null||profile.Tools.PushLoot==null||!profile.Tools.PushLoot.Enabled){Ui(delegate{if(pushLootStatus!=null)pushLootStatus.Text="Status: Push Loot ignorado — checkbox desmarcada";RefreshAutomationStateUi();});return;}PushLootRequest request;string capturedError;if(!TryCreatePushLootRequestSnapshot(out request,out capturedError)){Ui(delegate{if(pushLootStatus!=null)pushLootStatus.Text="Status: "+capturedError;RefreshAutomationStateUi();});return;}Ui(delegate{StartPushLootCaptured(request);RefreshAutomationStateUi();});return;}Ui(delegate{if(action==GlobalHotkeyAction.StopAll)StopAllF12();else if(action==GlobalHotkeyAction.PauseExceptHeal){string error;if(!automationSupervisor.Toggle(out error))Log("Pause/retomar: "+error);RefreshAutomationStateUi();}});}
         void RefreshAutomationStateUi(){if(InvokeRequired){BeginInvoke(new Action(RefreshAutomationStateUi));return;}UpdateFishingControls();UpdateTrainerUi();UpdatePushLootUi();UpdateToolsUi();UpdateGeneralUiState();bool starts=StartsAllowed(LicenseModule.Trainer);if(slimeEnable!=null)slimeEnable.Enabled=starts;if(monkEnable!=null)monkEnable.Enabled=starts;if(slimeTest!=null)slimeTest.Enabled=starts&&profileActive&&!trainerRunning&&!trainerInput.IsRunning&&!slimeController.IsRunning&&!monkController.IsRunning;RefreshHotkeyUi();RefreshNavigationActivity();}
@@ -1696,16 +1837,16 @@ namespace UOPilotNew {
         string ShortError(string error){if(string.IsNullOrEmpty(error))return "erro desconhecido";return error.Length>100?error.Substring(0,100):error;}
         void Log(string x){if(debug==null)return;debug.AppendText(DateTime.Now.ToString("HH:mm:ss.fff")+" "+x+Environment.NewLine);}
         protected override void WndProc(ref Message m){if(m.Msg==Native.WM_HOTKEY&&globalHotkeyManager.HandleHotkey(m.WParam.ToInt32()))return;base.WndProc(ref m);}
-        protected override void OnFormClosing(FormClosingEventArgs e){StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();fishingController.Stop();StopEatFood("fechamento");StopAlarm("fechamento");StopLogout("fechamento");StopSlime("fechamento");StopMonk("fechamento");StopTrainer("fechamento");StopGeneral("fechamento");base.OnFormClosing(e);}
+        protected override void OnFormClosing(FormClosingEventArgs e){StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();fishingController.Stop();StopEatFood("fechamento");StopAlarm("fechamento");StopLogout("fechamento");StopMove("fechamento");StopSlime("fechamento");StopMonk("fechamento");StopTrainer("fechamento");StopGeneral("fechamento");base.OnFormClosing(e);}
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(!finalDisposeStarted&&hotkeysLoaded&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(Handle,out error)&&error.Length>0)Log("Hotkeys: "+error);RefreshHotkeyUi();}}
         protected override void OnHandleDestroyed(EventArgs e){if(!finalDisposeStarted&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(IntPtr.Zero,true,out error)&&error.Length>0)Log("Hotkeys cleanup: "+error);RefreshHotkeyUi();}base.OnHandleDestroyed(e);}
-        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){            finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopProfileWatch();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();eatFoodController.Dispose();alarmController.Dispose();if(alarmStatusTimer!=null){alarmStatusTimer.Dispose();alarmStatusTimer=null;}logoutController.Dispose();if(logoutStatusTimer!=null){logoutStatusTimer.Dispose();logoutStatusTimer=null;}fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){            finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopProfileWatch();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();eatFoodController.Dispose();alarmController.Dispose();if(alarmStatusTimer!=null){alarmStatusTimer.Dispose();alarmStatusTimer=null;}logoutController.Dispose();if(logoutStatusTimer!=null){logoutStatusTimer.Dispose();logoutStatusTimer=null;}moveController.Dispose();if(moveStatusTimer!=null){moveStatusTimer.Dispose();moveStatusTimer=null;}fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
         protected override void OnShown(EventArgs e){base.OnShown(e);if(master!=null){master.CheckedChanged+=MasterHealChanged;TableLayoutPanel line=master.Parent as TableLayoutPanel;if(line!=null){healStatus=line.GetControlFromPosition(1,0) as Label;if(healStatus!=null)healStatus.Text="Heal desativado";}}if(!string.IsNullOrEmpty(cfg.TargetTitle))Log("Configuração carregada; alvo persistido requer nova seleção explícita.");RequireLoginIfNeeded();}
         void MasterHealChanged(object sender,EventArgs e){if(loadingUi)return;if(!GuardHealStartToggle(master))return;masterEnabled=master.Checked;if(masterEnabled&&running)return;ReconcileHealState();}
         protected override void OnClosed(EventArgs e){hotkeyCaptureCoordinator.Dispose();StopPushLoot("fechamento");base.OnClosed(e);}
         bool IAutomationSupervisorHost.GeneralRunning{get{return generalController.IsRunning;}}bool IAutomationSupervisorHost.FishingRunning{get{return fishingController.IsRunning;}}bool IAutomationSupervisorHost.SlimeRunning{get{return slimeController.IsRunning;}}bool IAutomationSupervisorHost.MonkRunning{get{return monkController.IsRunning;}}bool[] IAutomationSupervisorHost.GeneralEnables{get{bool[] x=new bool[4];for(int i=0;i<4;i++)x[i]=generalEnable[i]!=null&&generalEnable[i].Checked;return x;}}
         IntPtr IAutomationSupervisorHost.TargetHwnd{get{return target;}}uint IAutomationSupervisorHost.TargetPid{get{return targetPid;}}string IAutomationSupervisorHost.ProfileName{get{return currentProfile==null?"":currentProfile.Name;}}long IAutomationSupervisorHost.Generation{get{return Interlocked.Read(ref generation);}}
-        bool IAutomationSupervisorHost.StopGeneralForPause(){return StopGeneralForPause();}bool IAutomationSupervisorHost.StopFishingForPause(){return StopFishingForPause();}bool IAutomationSupervisorHost.StopSlimeForPause(){return StopSlimeForPause();}bool IAutomationSupervisorHost.StopMonkForPause(){return StopMonkForPause();}        bool IAutomationSupervisorHost.StopTrainerForPause(){bool push=StopPushLoot("Pause exceto Heal");bool eat=StopEatFood("Pause exceto Heal");bool alarm=StopAlarm("Pause exceto Heal");bool logout=StopLogout("Pause exceto Heal");return StopTrainer("Pause exceto Heal")&&push&&eat&&alarm&&logout;}
+        bool IAutomationSupervisorHost.StopGeneralForPause(){return StopGeneralForPause();}bool IAutomationSupervisorHost.StopFishingForPause(){return StopFishingForPause();}bool IAutomationSupervisorHost.StopSlimeForPause(){return StopSlimeForPause();}bool IAutomationSupervisorHost.StopMonkForPause(){return StopMonkForPause();}        bool IAutomationSupervisorHost.StopTrainerForPause(){bool push=StopPushLoot("Pause exceto Heal");bool eat=StopEatFood("Pause exceto Heal");bool alarm=StopAlarm("Pause exceto Heal");bool logout=StopLogout("Pause exceto Heal");bool move=StopMove("Pause exceto Heal");return StopTrainer("Pause exceto Heal")&&push&&eat&&alarm&&logout&&move;}
         void IAutomationSupervisorHost.CloseOverlays(){if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();}
         bool IAutomationSupervisorHost.Validate(AutomationResumePlan p,out string error){error="";if(p==null||p.Hwnd!=target||p.Pid!=targetPid||p.Generation!=Interlocked.Read(ref generation)||currentProfile==null||!string.Equals(p.Profile,currentProfile.Name,StringComparison.Ordinal)){error="alvo/PID/perfil/geração mudou";return false;}return true;}
         bool IAutomationSupervisorHost.StartGeneralFromPause(AutomationResumePlan p){return StartGeneralFromPause(p);}bool IAutomationSupervisorHost.StartFishingFromPause(AutomationResumePlan p){return StartFishingFromPause(p);}bool IAutomationSupervisorHost.StartSlimeFromPause(AutomationResumePlan p){return StartSlimeFromPause(p);}bool IAutomationSupervisorHost.StartMonkFromPause(AutomationResumePlan p){return StartMonkFromPause(p);}bool IAutomationSupervisorHost.StopGeneralForRollback(){return StopGeneralForPause();}bool IAutomationSupervisorHost.StopFishingForRollback(){return StopFishingForPause();}bool IAutomationSupervisorHost.StopSlimeForRollback(){return StopSlimeForPause();}bool IAutomationSupervisorHost.StopMonkForRollback(){return StopMonkForPause();}

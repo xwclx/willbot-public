@@ -97,6 +97,11 @@ namespace UOPilotNew {
         public bool LogoutEnabled;
         public int LogoutSensitivity=2;
         public int LogoutCooldownMs=2000;
+        // Move (aba Tools, decisão do usuário 2026-08-18): vigia a região do
+        // battle como o Alarme e, a cada mudança, envia DOIS macros de tecla
+        // única em sequência (tecla1 → intervalo1 → tecla2 → intervalo2).
+        // Continua vigiando e re-dispara a cada mudança (estilo Alarme).
+        public MoveSettings Move = new MoveSettings();
         // Trava Mira removida (decisão do usuário 2026-08-15): AimLockItemPoint e
         // AimLockEnabled foram removidos; configs antigas desserializam com segurança.
         public void Normalize(){
@@ -111,6 +116,32 @@ namespace UOPilotNew {
             if(LogoutRegion==null)LogoutRegion=new NormalizedClientRectangle();LogoutRegion.Normalize();
             if(LogoutSensitivity<1)LogoutSensitivity=1;if(LogoutSensitivity>10)LogoutSensitivity=10;
             if(LogoutCooldownMs<200)LogoutCooldownMs=200;if(LogoutCooldownMs>60000)LogoutCooldownMs=60000;
+            if(Move==null)Move=new MoveSettings();Move.Normalize();
+        }
+    }
+    // Move (aba Tools): UI Enable/running flags são runtime-only (nunca vazam
+    // para o XML, como em GeneralSettings). Dois macros de tecla única fixos.
+    public class MoveSettings {
+        public NormalizedClientRectangle Region=new NormalizedClientRectangle();
+        public bool Enabled;
+        public int Sensitivity=2;
+        public int CooldownMs=2000;
+        public string Key1Name="F1";
+        public int Key1Vk=0x70;
+        public int Interval1Ms=1000;
+        public string Key2Name="F2";
+        public int Key2Vk=0x71;
+        public int Interval2Ms=1000;
+        public void Normalize(){
+            if(Region==null)Region=new NormalizedClientRectangle();Region.Normalize();
+            if(Sensitivity<1)Sensitivity=1;if(Sensitivity>10)Sensitivity=10;
+            if(CooldownMs<200)CooldownMs=200;if(CooldownMs>60000)CooldownMs=60000;
+            if(Key1Name==null)Key1Name="";Key1Name=Key1Name.Trim();if(Key1Name.Length==0)Key1Name="F1";
+            if(Key1Vk<0x08)Key1Vk=0x08;if(Key1Vk>0xFE)Key1Vk=0xFE;
+            if(Key2Name==null)Key2Name="";Key2Name=Key2Name.Trim();if(Key2Name.Length==0)Key2Name="F2";
+            if(Key2Vk<0x08)Key2Vk=0x08;if(Key2Vk>0xFE)Key2Vk=0xFE;
+            if(Interval1Ms<1)Interval1Ms=1;if(Interval1Ms>60000)Interval1Ms=60000;
+            if(Interval2Ms<1)Interval2Ms=1;if(Interval2Ms>60000)Interval2Ms=60000;
         }
     }
     public class PushLootSettings {
