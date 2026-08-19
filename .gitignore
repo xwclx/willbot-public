@@ -1,6 +1,8 @@
-# Artefatos de build (gerados)
-/build/
+# Artefatos de build (gerados) — exceto o exe de produção, que é versionado
+# para sincronizar via git com outras máquinas (build\Willbot.exe)
+/build/*
 *.exe
+!build/Willbot.exe
 *.dll
 *.pdb
 
