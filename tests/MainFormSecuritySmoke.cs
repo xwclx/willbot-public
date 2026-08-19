@@ -417,6 +417,15 @@ class MainFormSecuritySmoke {
             Need(threshold[0].Value==60,"perfil trocado pelo tick não foi carregado (threshold 60)");
         }
         targetField.SetValue(form,savedTarget);
+        // ---- Aba Move (v1.7): todas as 5 sub-abas de Tools ficam visíveis na faixa ----
+        form.Size=new Size(330,720);form.Refresh();Application.DoEvents();
+        selectPage.Invoke(form,new object[]{4});Application.DoEvents();
+        TabControl toolsTabs=null;foreach(Control c in All(form))if(c.Name=="toolsTabs"){toolsTabs=c as TabControl;break;}
+        Need(toolsTabs!=null,"toolsTabs ausente em Tools");
+        Need(toolsTabs.TabPages.Count==5,"Tools deveria ter 5 sub-abas (Push Loot, Eat Food, Alarme, Deslogar, Move)");
+        Need(toolsTabs.TabPages[toolsTabs.TabPages.Count-1].Text=="Move","última sub-aba de Tools não é Move");
+        Rectangle moveTabRect=toolsTabs.GetTabRect(toolsTabs.TabPages.Count-1);
+        Need(moveTabRect.X+moveTabRect.Width<=toolsTabs.DisplayRectangle.Width,"aba Move fica escondida atrás da rolagem de abas (não cabe na faixa visível)");
         Console.WriteLine("MAINFORM SECURITY SMOKE OK: contrato UI v12, edição FREE/Premium, bloqueio de starts, STOP ALL, seletor de PERFIL, exclusão de perfil e detector de troca automática validados.");return 0;
     }catch(Exception ex){Console.Error.WriteLine("MAINFORM SECURITY FAIL: "+ex);return 1;}finally{if(form!=null)form.Dispose();}}
 }
