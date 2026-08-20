@@ -102,6 +102,10 @@ namespace UOPilotNew {
         // única em sequência (tecla1 → intervalo1 → tecla2 → intervalo2).
         // Continua vigiando e re-dispara a cada mudança (estilo Alarme).
         public MoveSettings Move = new MoveSettings();
+        // Walk (aba Tools, decisão do usuário 2026-08-20): loop infinito de
+        // setas. Segura cada seta por HoldSeconds, solta, espera StepIntervalMs
+        // e passa à próxima etapa (1..6), repetindo para sempre.
+        public WalkSettings Walk = new WalkSettings();
         // Trava Mira removida (decisão do usuário 2026-08-15): AimLockItemPoint e
         // AimLockEnabled foram removidos; configs antigas desserializam com segurança.
         public void Normalize(){
@@ -117,6 +121,7 @@ namespace UOPilotNew {
             if(LogoutSensitivity<1)LogoutSensitivity=1;if(LogoutSensitivity>10)LogoutSensitivity=10;
             if(LogoutCooldownMs<200)LogoutCooldownMs=200;if(LogoutCooldownMs>60000)LogoutCooldownMs=60000;
             if(Move==null)Move=new MoveSettings();Move.Normalize();
+            if(Walk==null)Walk=new WalkSettings();Walk.Normalize();
         }
     }
     // Move (aba Tools): UI Enable/running flags são runtime-only (nunca vazam
@@ -142,6 +147,37 @@ namespace UOPilotNew {
             if(Key2Vk<0x08)Key2Vk=0x08;if(Key2Vk>0xFE)Key2Vk=0xFE;
             if(Interval1Ms<1)Interval1Ms=1;if(Interval1Ms>60000)Interval1Ms=60000;
             if(Interval2Ms<1)Interval2Ms=1;if(Interval2Ms>60000)Interval2Ms=60000;
+        }
+    }
+    // Walk (aba Tools): loop infinito de setas (etapas 1..6). Cada etapa segura
+    // a seta por HoldSeconds, solta, espera StepIntervalMs e passa à próxima.
+    public class WalkStep {
+        public bool Enabled;
+        public string KeyName="Up";
+        public int KeyVk=0x26;
+        public int HoldSeconds=1;
+        public void Normalize(){
+            if(KeyName==null)KeyName="";KeyName=KeyName.Trim();
+            if(KeyVk!=0x25&&KeyVk!=0x26&&KeyVk!=0x27&&KeyVk!=0x28){KeyVk=0x26;KeyName="Up";}
+            if(KeyName.Length==0)KeyName=ArrowName(KeyVk);
+            if(HoldSeconds<1)HoldSeconds=1;if(HoldSeconds>600)HoldSeconds=600;
+        }
+        static string ArrowName(int vk){return vk==0x25?"Left":vk==0x26?"Up":vk==0x27?"Right":"Down";}
+    }
+    public class WalkSettings {
+        public bool Enabled;
+        public WalkStep[] Steps;
+        public int StepIntervalMs=1000;
+        public WalkSettings(){Steps=new WalkStep[6];for(int i=0;i<6;i++)Steps[i]=new WalkStep();}
+        public void Normalize(){
+            WalkStep[] source=Steps;
+            WalkStep[] normalized=new WalkStep[6];
+            int count=0;
+            if(source!=null)for(int i=0;i<source.Length&&count<6;i++)if(source[i]!=null)normalized[count++]=source[i];
+            while(count<6)normalized[count++]=new WalkStep();
+            Steps=normalized;
+            for(int i=0;i<6;i++)Steps[i].Normalize();
+            if(StepIntervalMs<1)StepIntervalMs=1;if(StepIntervalMs>60000)StepIntervalMs=60000;
         }
     }
     public class PushLootSettings {

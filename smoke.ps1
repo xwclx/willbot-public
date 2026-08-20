@@ -101,6 +101,11 @@ $moveTest = Join-Path $env:TEMP 'Willbot.MoveControllerSmoke.exe'
 if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke Move falhou.' }
 & $moveTest
 if ($LASTEXITCODE -ne 0) { throw 'Smoke Move falhou.' }
+$walkTest = Join-Path $env:TEMP 'Willbot.WalkControllerSmoke.exe'
+& $csc /nologo /target:exe ("/out:" + $walkTest) /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Xml.dll /r:System.Core.dll (Join-Path $root 'src\Native.cs') (Join-Path $root 'src\Model.cs') (Join-Path $root 'src\AutomationCoordinator.cs') (Join-Path $root 'src\InputCoordinator.cs') (Join-Path $root 'src\TrainerInputController.cs') (Join-Path $root 'src\GeneralController.cs') (Join-Path $root 'src\WalkController.cs') (Join-Path $root 'tests\WalkControllerSmoke.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Compilação do smoke Walk falhou.' }
+& $walkTest
+if ($LASTEXITCODE -ne 0) { throw 'Smoke Walk falhou.' }
 # Blocker B3: dois executáveis. Produção (Willbot.exe, compilado SEM SMOKE)
 # para os smokes de reflexão/segurança; smoke (Willbot.smoke.exe,
 # /define:SMOKE via build.ps1 -Smoke) para o --smoke-ui da UI e para o fallback

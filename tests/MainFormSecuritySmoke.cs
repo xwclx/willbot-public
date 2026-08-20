@@ -14,6 +14,15 @@ class MainFormSecuritySmoke {
     static int TextCount(Control root,string text){int n=0;foreach(Control c in All(root))if(String.Equals(c.Text,text,StringComparison.OrdinalIgnoreCase))n++;return n;}
     static bool HasText(Control root,string text){foreach(Control c in All(root))if(c.Text.IndexOf(text,StringComparison.OrdinalIgnoreCase)>=0)return true;return false;}
     static T Field<T>(Type type,object instance,string name,BindingFlags flags) where T:class {FieldInfo f=type.GetField(name,flags);Need(f!=null,"campo esperado ausente: "+name);return f.GetValue(instance) as T;}
+    // Verifica que `caller` invoca `callee` passando o literal booleano `arg`
+    // (ldc.i4.0 = false, ldc.i4.1 = true) imediatamente antes do call/callvirt.
+    static bool CallsBoolOverload(MethodInfo caller,MethodInfo callee,bool arg){
+        if(caller==null||callee==null)return false;
+        MethodBody body=caller.GetMethodBody();if(body==null)return false;
+        byte[] il=body.GetILAsByteArray();int token=callee.MetadataToken;byte ldc=arg?(byte)0x17:(byte)0x16;
+        for(int i=0;i+5<=il.Length;i++){if(il[i]!=ldc)continue;if(il[i+1]==0x28||il[i+1]==0x6F){if(BitConverter.ToInt32(il,i+2)==token)return true;}}
+        return false;
+    }
     [STAThread]
     static int Main(string[] args){Form form=null;try{
         Assembly app=Assembly.LoadFrom(args[0]);Type main=app.GetType("UOPilotNew.MainForm",true);BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
@@ -286,9 +295,9 @@ class MainFormSecuritySmoke {
         form.Size=new Size(600,600);Application.DoEvents();Need(form.Width==600,"resize 600 falhou");
 
         // STOP ALL continua livre e obrigatório na versão gratuita
-        main.GetField("masterEnabled",hidden).SetValue(form,true);main.GetField("running",hidden).SetValue(form,true);main.GetField("fishingEnabled",hidden).SetValue(form,true);main.GetField("trainerRunning",hidden).SetValue(form,true);main.GetField("slimeEnabled",hidden).SetValue(form,true);main.GetField("monkEnabled",hidden).SetValue(form,true);Field<CheckBox>(main,form,"pushLootEnabled",hidden).Checked=true;general[0].Checked=true;master.Checked=true;Field<CheckBox>(main,form,"fishingEnable",hidden).Checked=true;
+        main.GetField("masterEnabled",hidden).SetValue(form,true);main.GetField("running",hidden).SetValue(form,true);main.GetField("fishingEnabled",hidden).SetValue(form,true);main.GetField("trainerRunning",hidden).SetValue(form,true);main.GetField("slimeEnabled",hidden).SetValue(form,true);main.GetField("monkEnabled",hidden).SetValue(form,true);main.GetField("moveEnabled",hidden).SetValue(form,true);Field<CheckBox>(main,form,"moveEnable",hidden).Checked=true;main.GetField("walkEnabled",hidden).SetValue(form,true);Field<CheckBox>(main,form,"walkEnable",hidden).Checked=true;Field<CheckBox>(main,form,"pushLootEnabled",hidden).Checked=true;general[0].Checked=true;master.Checked=true;Field<CheckBox>(main,form,"fishingEnable",hidden).Checked=true;
         main.GetMethod("StopAllF12",hidden).Invoke(form,null);Application.DoEvents();
-        Need(!(bool)main.GetField("masterEnabled",hidden).GetValue(form)&&!(bool)main.GetField("running",hidden).GetValue(form),"STOP não limpou Heal");Need(!(bool)main.GetField("fishingEnabled",hidden).GetValue(form)&&!(bool)main.GetField("trainerRunning",hidden).GetValue(form),"STOP não limpou Fishing/Trainer");Need(!(bool)main.GetField("slimeEnabled",hidden).GetValue(form)&&!(bool)main.GetField("monkEnabled",hidden).GetValue(form),"STOP não limpou Trainer states");foreach(CheckBox t in general)Need(!t.Checked&&t.Text=="Start","STOP não limpou General");object pushController=main.GetField("pushLootController",hidden).GetValue(form);Need(!(bool)pushController.GetType().GetProperty("IsRunning").GetValue(pushController,null),"STOP não limpou PushLoot");
+        Need(!(bool)main.GetField("masterEnabled",hidden).GetValue(form)&&!(bool)main.GetField("running",hidden).GetValue(form),"STOP não limpou Heal");Need(!(bool)main.GetField("fishingEnabled",hidden).GetValue(form)&&!(bool)main.GetField("trainerRunning",hidden).GetValue(form),"STOP não limpou Fishing/Trainer");Need(!(bool)main.GetField("slimeEnabled",hidden).GetValue(form)&&!(bool)main.GetField("monkEnabled",hidden).GetValue(form),"STOP não limpou Trainer states");Need(!(bool)main.GetField("moveEnabled",hidden).GetValue(form)&&!Field<CheckBox>(main,form,"moveEnable",hidden).Checked&&!((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Tools.Move.Enabled,"STOP não limpou intent/checkbox/config persistível do Move");Need(!(bool)main.GetField("walkEnabled",hidden).GetValue(form)&&!Field<CheckBox>(main,form,"walkEnable",hidden).Checked&&!((Profile)main.GetField("currentProfile",hidden).GetValue(form)).Tools.Walk.Enabled,"STOP não limpou intent/checkbox/config persistível do Walk");foreach(CheckBox t in general)Need(!t.Checked&&t.Text=="Start","STOP não limpou General");object pushController=main.GetField("pushLootController",hidden).GetValue(form);Need(!(bool)pushController.GetType().GetProperty("IsRunning").GetValue(pushController,null),"STOP não limpou PushLoot");
 
         // ---- Fake Premium libera ----
         provider.GetType().GetProperty("Edition").SetValue(provider,Edition.Premium,null);
@@ -427,11 +436,37 @@ class MainFormSecuritySmoke {
             TabControl toolsTabs=null;foreach(Control c in All(form))if(c.Name=="toolsTabs"){toolsTabs=c as TabControl;break;}
             Need(toolsTabs!=null,"toolsTabs ausente em Tools");
             Need(toolsTabs.Multiline,"toolsTabs não usa Multiline (abas precisam quebrar linha)");
-            Need(toolsTabs.TabPages.Count==5,"Tools deveria ter 5 sub-abas (Push Loot, Eat Food, Alarme, Deslogar, Move)");
-            Need(toolsTabs.TabPages[toolsTabs.TabPages.Count-1].Text=="Move","última sub-aba de Tools não é Move");
+            Need(toolsTabs.TabPages.Count==6,"Tools deveria ter 6 sub-abas (Push Loot, Eat Food, Alarme, Deslogar, Move, Walk)");
+            Need(toolsTabs.TabPages[toolsTabs.TabPages.Count-1].Text=="Walk","última sub-aba de Tools não é Walk");
             Rectangle moveTabRect=toolsTabs.GetTabRect(toolsTabs.TabPages.Count-1);
-            Need(moveTabRect.X+moveTabRect.Width<=toolsTabs.DisplayRectangle.Width,"aba Move fica escondida atrás da rolagem de abas em "+uiSize.Width+"x"+uiSize.Height+" (não cabe na faixa visível)");
+            Need(moveTabRect.X+moveTabRect.Width<=toolsTabs.DisplayRectangle.Width,"aba Walk fica escondida atrás da rolagem de abas em "+uiSize.Width+"x"+uiSize.Height+" (não cabe na faixa visível)");
         }
+        // ---- Aba Walk (v1.8): controller + campos presentes ----
+        object walkController=main.GetField("walkController",hidden).GetValue(form);
+        Need(walkController!=null,"walkController ausente no MainForm");
+        Need(walkController.GetType().GetProperty("IsRunning")!=null,"walkController sem IsRunning");
+        Need(main.GetField("walkEnable",hidden).GetValue(form)!=null,"checkbox mestre Walk ausente");
+        CheckBox[] walkStepEnable=(CheckBox[])main.GetField("walkStepEnable",hidden).GetValue(form);
+        Need(walkStepEnable!=null&&walkStepEnable.Length==6,"Walk sem 6 toggles de etapa");
+        ComboBox[] walkKey=(ComboBox[])main.GetField("walkKey",hidden).GetValue(form);
+        Need(walkKey!=null&&walkKey.Length==6,"Walk sem 6 combos de tecla");
+        foreach(ComboBox wc in walkKey)Need(wc!=null&&wc.Items.Count==4,"combo de seta do Walk sem exatamente 4 setas");
+        NumericUpDown[] walkHold=(NumericUpDown[])main.GetField("walkHoldSeconds",hidden).GetValue(form);
+        Need(walkHold!=null&&walkHold.Length==6,"Walk sem 6 campos Tempo (s)");
+        Need(main.GetField("walkStepInterval",hidden).GetValue(form)!=null,"campo de intervalo do Walk ausente");
+        // ---- Regressão: re-seleção de região de battle não deve desligar o módulo ----
+        // Os três seletores de região (Alarme, Deslogar, Move) ganharam overload
+        // `(bool resumeIfEnabled)`: o botão chama o overload sem parâmetro (resume=true)
+        // e o primeiro Start chama o overload com `false` (não re-liga o que não estava
+        // ligado). Sem isso, re-selecionar a área desligava o módulo em silêncio.
+        string[] regionSelectors={"SelectAlarmRegion","SelectLogoutRegion","SelectMoveRegion"};
+        foreach(string sel in regionSelectors){
+            Need(main.GetMethod(sel,BindingFlags.Instance|BindingFlags.NonPublic,null,Type.EmptyTypes,null)!=null,sel+"() sem parâmetro ausente");
+            Need(main.GetMethod(sel,BindingFlags.Instance|BindingFlags.NonPublic,null,new Type[]{typeof(bool)},null)!=null,sel+"(bool resumeIfEnabled) ausente");
+        }
+        Need(CallsBoolOverload(main.GetMethod("StartAlarm",hidden),main.GetMethod("SelectAlarmRegion",BindingFlags.Instance|BindingFlags.NonPublic,null,new Type[]{typeof(bool)},null),false),"StartAlarm deve chamar SelectAlarmRegion(false)");
+        Need(CallsBoolOverload(main.GetMethod("StartLogout",hidden),main.GetMethod("SelectLogoutRegion",BindingFlags.Instance|BindingFlags.NonPublic,null,new Type[]{typeof(bool)},null),false),"StartLogout deve chamar SelectLogoutRegion(false)");
+        Need(CallsBoolOverload(main.GetMethod("StartMove",hidden),main.GetMethod("SelectMoveRegion",BindingFlags.Instance|BindingFlags.NonPublic,null,new Type[]{typeof(bool)},null),false),"StartMove deve chamar SelectMoveRegion(false)");
         Console.WriteLine("MAINFORM SECURITY SMOKE OK: contrato UI v12, edição FREE/Premium, bloqueio de starts, STOP ALL, seletor de PERFIL, exclusão de perfil e detector de troca automática validados.");return 0;
     }catch(Exception ex){Console.Error.WriteLine("MAINFORM SECURITY FAIL: "+ex);return 1;}finally{if(form!=null)form.Dispose();}}
 }
