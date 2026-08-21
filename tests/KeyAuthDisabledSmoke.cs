@@ -6,9 +6,9 @@ using UOPilotNew;
 
 // KeyAuth DESATIVADO (decisão do usuário 2026-08-19: sem venda por enquanto).
 // O executável de produção deve abrir SEM login obrigatório, com edição Premium
-// (tudo liberado exceto Trainer que permanece desativado por decisão própria) e
-// com a faixa de ativação/expiração oculta. O código KeyAuth continua no projeto;
-// reativar = LicenseConfig.KeyAuthEnabled=true.
+// (tudo liberado, inclusive Trainer como módulo Premium normal) e com a faixa de
+// ativação/expiração oculta. O código KeyAuth continua no projeto; reativar =
+// LicenseConfig.KeyAuthEnabled=true.
 class KeyAuthDisabledSmoke {
     static IEnumerable<Control> All(Control root){foreach(Control c in root.Controls){yield return c;foreach(Control n in All(c))yield return n;}}
     static T Field<T>(Type type,object instance,string name,BindingFlags flags) where T:class {FieldInfo f=type.GetField(name,flags);if(f==null)return null;return f.GetValue(instance) as T;}
@@ -33,14 +33,15 @@ class KeyAuthDisabledSmoke {
             Need(pushLoot!=null&&pushLoot.Enabled,"Push Loot deveria estar habilitado");
             CheckBox moveEnable=Field<CheckBox>(main,form,"moveEnable",hidden);
             Need(moveEnable!=null&&moveEnable.Enabled,"Move deveria estar habilitado");
-            Need(EditionGate.ModuleDisabled(LicenseModule.Trainer),"Trainer deveria continuar desativado (ModuleDisabled)");
+            Need(!EditionGate.ModuleDisabled(LicenseModule.Trainer),"Trainer não deveria estar desativado globalmente (ModuleDisabled)");
+            Need(new EditionGate(new PremiumPlanProvider()).IsAllowed(LicenseModule.Trainer),"Premium deveria liberar Trainer");
             Control buyNow=Field<Control>(main,form,"buyNowButton",hidden);
             Control activate=Field<Control>(main,form,"activateStripButton",hidden);
             Control expiry=Field<Control>(main,form,"licenseExpiryLabel",hidden);
             Need(buyNow!=null&&!buyNow.Visible,"BUY NOW deveria estar oculto");
             Need(activate!=null&&!activate.Visible,"ATIVAR deveria estar oculto");
             Need(expiry!=null&&!expiry.Visible,"label de expiração deveria estar oculto");
-            Console.WriteLine("KEYAUTH DISABLED SMOKE OK: app abre Premium sem login, Heal/Push Loot/Move liberados, Trainer desativado, faixa de ativação/expiração oculta.");
+            Console.WriteLine("KEYAUTH DISABLED SMOKE OK: app abre Premium sem login, Heal/Push Loot/Move/Trainer liberados, faixa de ativação/expiração oculta.");
             return 0;
         }catch(Exception ex){
             Console.Error.WriteLine("KEYAUTH DISABLED SMOKE FAIL: "+ex);

@@ -136,13 +136,9 @@ class MainFormSecuritySmoke {
         Label[] notices=(Label[])main.GetField("editionNotices",hidden).GetValue(form);Need(notices!=null&&notices.Length==7,"editionNotices ausente");
         MethodInfo selectPage=main.GetMethod("SelectContentForSmoke",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);
         for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(notices[i]!=null&&notices[i].Visible,"aviso de bloqueio ausente na página "+i);else Need(notices[i]==null||!notices[i].Visible,"página livre "+i+" não deve exibir aviso de bloqueio");}
-        // Módulos premium que continuam existindo (Heal/AutoFishing/Tools) mostram
-        // "Bloqueado na versão gratuita". Trainer (3) tem aviso próprio.
-        for(int i=1;i<=4;i++){if(i==3)continue;selectPage.Invoke(form,new object[]{i});Application.DoEvents();Need(notices[i]!=null&&notices[i].Text.IndexOf("Bloqueado na versão gratuita",StringComparison.Ordinal)>=0,"aviso de Premium ausente na página "+i);}
-        // Trainer (página 3) está DESATIVADO globalmente: aviso próprio (não diz
-        // "Disponível na versão Premium") e sem botão de conta.
-        selectPage.Invoke(form,new object[]{3});Application.DoEvents();
-        Need(notices[3]!=null&&notices[3].Visible&&notices[3].Text.IndexOf(EditionGate.DisabledMessage,StringComparison.Ordinal)>=0,"página Trainer deve mostrar o aviso de desativado, não de Premium");
+        // Módulos premium (Heal/AutoFishing/Trainer/Tools) mostram "Bloqueado na
+        // versão gratuita" no Free; Trainer é um módulo Premium normal agora.
+        for(int i=1;i<=4;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();Need(notices[i]!=null&&notices[i].Text.IndexOf("Bloqueado na versão gratuita",StringComparison.Ordinal)>=0,"aviso de Premium ausente na página "+i);}
         // ---- Botão "Entrar / Criar conta" nas páginas bloqueadas (acesso por login) ----
         FieldInfo activateField=main.GetField("activateButtons",hidden);Need(activateField!=null,"activateButtons ausente");
         Button[] activateButtons=(Button[])activateField.GetValue(form);Need(activateButtons!=null&&activateButtons.Length==7,"activateButtons ausente");
@@ -151,9 +147,7 @@ class MainFormSecuritySmoke {
         // o acesso é somente por conta. ActivationForm ainda existe (legado),
         // mas a UI não oferece "Ativar com chave" sem login.
         Type upgradeType=app.GetType("UOPilotNew.UpgradeForm",true);Need(upgradeType!=null,"UpgradeForm ausente (upgrade Premium na conta)");
-        for(int i=0;i<7;i++){if(i==3)continue;selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(activateButtons[i]!=null&&activateButtons[i].Visible&&activateButtons[i].Text.IndexOf("Entrar / Criar conta",StringComparison.OrdinalIgnoreCase)>=0,"botão Entrar/Criar conta ausente na página "+i);else Need(activateButtons[i]==null||!activateButtons[i].Visible,"página livre "+i+" não deve exibir botão de conta");}
-        // Trainer desativado: o botão Entrar/Criar conta NÃO deve existir (conta não libera).
-        Need(activateButtons[3]==null||!activateButtons[3].Visible,"página Trainer desativada não deve exibir botão Entrar/Criar conta");
+        for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(activateButtons[i]!=null&&activateButtons[i].Visible&&activateButtons[i].Text.IndexOf("Entrar / Criar conta",StringComparison.OrdinalIgnoreCase)>=0,"botão Entrar/Criar conta ausente na página "+i);else Need(activateButtons[i]==null||!activateButtons[i].Visible,"página livre "+i+" não deve exibir botão de conta");}
         // ---- Conta Willbot: LoginForm alcançável + caminhos Entrar/Criar conta ----
         Type loginType=app.GetType("UOPilotNew.LoginForm",true);Need(loginType!=null,"LoginForm ausente");
         Need(loginType.GetField("loginButton",hidden)!=null,"LoginForm sem botão Entrar");
@@ -306,10 +300,10 @@ class MainFormSecuritySmoke {
         selectPage.Invoke(form,new object[]{1});Application.DoEvents();
         Need(activateButtons[1]!=null&&!activateButtons[1].Visible,"botão Entrar/Criar conta deve sumir na versão Premium");
         Need(master.Enabled,"Heal master deve reabilitar na versão Premium");
-        Need(HasText(pages[3],"Selecionar Battle List"),"página Trainer ainda existe (UI montada), mas deve permanecer bloqueada");
-        Need((bool)navBlocked.GetValue(nav.GetValue(3),null),"nav Trainer deve continuar bloqueado mesmo na versão Premium (desativado)");
+        Need(HasText(pages[3],"Selecionar Battle List"),"página Trainer deve continuar montada (UI completa) e liberada na versão Premium");
+        Need(!(bool)navBlocked.GetValue(nav.GetValue(3),null),"nav Trainer deve sair do bloqueio na versão Premium");
         selectPage.Invoke(form,new object[]{3});Application.DoEvents();
-        Need(notices[3]!=null&&notices[3].Visible&&notices[3].Text.IndexOf(EditionGate.DisabledMessage,StringComparison.Ordinal)>=0,"aviso de Trainer desativado deve permanecer na versão Premium");
+        Need(notices[3]==null||!notices[3].Visible,"aviso de Trainer não deve aparecer na versão Premium (módulo liberado)");
         Need(((CheckBox)main.GetField("fishingEnable",hidden).GetValue(form)).Enabled&&fishingStart.Enabled,"Fishing deve reabilitar na versão Premium (perfil ativo)");
         Need(!(bool)navBlocked.GetValue(nav.GetValue(1),null),"nav Heal deve sair do bloqueio na versão Premium");
         master.Checked=true;Application.DoEvents();

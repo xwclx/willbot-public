@@ -53,11 +53,11 @@ namespace UOPilotNew {
                    module == LicenseModule.Trainer || module == LicenseModule.Tools;
         }
 
-        // Módulo DESATIVADO globalmente por decisão de negócio: permanece
-        // bloqueado mesmo para contas Premium. A UI mostra a mensagem própria
-        // (DisabledMessage) e os workers nunca iniciam.
+        // Nenhum módulo é desativado globalmente: o Trainer voltou a ser um
+        // módulo Premium normal (gateado apenas por ModuleRequiresPremium). O
+        // método existe para preservar o contrato/UI, mas nunca desativa nada.
         public static bool ModuleDisabled(LicenseModule module) {
-            return module == LicenseModule.Trainer;
+            return false;
         }
 
         public bool IsAllowed(LicenseModule module) {
