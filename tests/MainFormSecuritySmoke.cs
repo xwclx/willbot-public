@@ -467,6 +467,35 @@ class MainFormSecuritySmoke {
         Need(CallsBoolOverload(main.GetMethod("StartAlarm",hidden),main.GetMethod("SelectAlarmRegion",BindingFlags.Instance|BindingFlags.NonPublic,null,new Type[]{typeof(bool)},null),false),"StartAlarm deve chamar SelectAlarmRegion(false)");
         Need(CallsBoolOverload(main.GetMethod("StartLogout",hidden),main.GetMethod("SelectLogoutRegion",BindingFlags.Instance|BindingFlags.NonPublic,null,new Type[]{typeof(bool)},null),false),"StartLogout deve chamar SelectLogoutRegion(false)");
         Need(CallsBoolOverload(main.GetMethod("StartMove",hidden),main.GetMethod("SelectMoveRegion",BindingFlags.Instance|BindingFlags.NonPublic,null,new Type[]{typeof(bool)},null),false),"StartMove deve chamar SelectMoveRegion(false)");
+        // ---- Deslogar Char: sequencia de teclas estatica e testavel ----
+        // 8 passos: 6x Ctrl+L (0x4C), F11 (0x7A, sem ctrl) antes do 2o Ctrl+L,
+        // Ctrl+F11 (0x7A, ctrl) antes do 3o Ctrl+L, com os delays esperados.
+        FieldInfo logoutSeqField=main.GetField("LogoutSequence",BindingFlags.Static|BindingFlags.NonPublic|BindingFlags.Public);
+        Need(logoutSeqField!=null,"LogoutSequence ausente no MainForm");
+        Array logoutSeq=(Array)logoutSeqField.GetValue(null);
+        Need(logoutSeq!=null&&logoutSeq.Length==8,"LogoutSequence deve ter 8 passos");
+        Type stepType=logoutSeqField.FieldType.GetElementType();
+        FieldInfo stepVk=stepType.GetField("Vk",BindingFlags.Public|BindingFlags.Instance);
+        FieldInfo stepCtrl=stepType.GetField("Ctrl",BindingFlags.Public|BindingFlags.Instance);
+        FieldInfo stepDelay=stepType.GetField("DelayMs",BindingFlags.Public|BindingFlags.Instance);
+        Need(stepVk!=null&&stepCtrl!=null&&stepDelay!=null,"struct LogoutKeyStep sem campos Vk/Ctrl/DelayMs");
+        int ctrlLCount=0,firstCtrlL=-1,secondCtrlL=-1,thirdCtrlL=-1,f11Idx=-1,ctrlF11Idx=-1;
+        int[] logoutDelays=new int[8];
+        for(int i=0;i<logoutSeq.Length;i++){
+            object step=logoutSeq.GetValue(i);
+            ushort vk=(ushort)stepVk.GetValue(step);
+            bool ctrl=(bool)stepCtrl.GetValue(step);
+            int delay=(int)stepDelay.GetValue(step);
+            logoutDelays[i]=delay;
+            if(vk==0x4C&&ctrl){ctrlLCount++;if(firstCtrlL<0)firstCtrlL=i;else if(secondCtrlL<0)secondCtrlL=i;else if(thirdCtrlL<0)thirdCtrlL=i;}
+            if(vk==0x7A&&!ctrl)f11Idx=i;
+            if(vk==0x7A&&ctrl)ctrlF11Idx=i;
+        }
+        Need(ctrlLCount==6,"LogoutSequence deve ter exatamente 6 Ctrl+L (atual "+ctrlLCount+")");
+        Need(f11Idx>=0&&f11Idx<secondCtrlL,"F11 (0x7A, sem ctrl) deve vir antes do 2o Ctrl+L");
+        Need(ctrlF11Idx>=0&&ctrlF11Idx<thirdCtrlL,"Ctrl+F11 (0x7A, ctrl) deve vir antes do 3o Ctrl+L");
+        int[] expectedLogoutDelays={5000,5000,5000,5000,10000,10000,10000,10000};
+        for(int i=0;i<8;i++)Need(logoutDelays[i]==expectedLogoutDelays[i],"delay do passo "+(i+1)+" do Deslogar incorreto (esperado "+expectedLogoutDelays[i]+", atual "+logoutDelays[i]+")");
         Console.WriteLine("MAINFORM SECURITY SMOKE OK: contrato UI v12, edição FREE/Premium, bloqueio de starts, STOP ALL, seletor de PERFIL, exclusão de perfil e detector de troca automática validados.");return 0;
     }catch(Exception ex){Console.Error.WriteLine("MAINFORM SECURITY FAIL: "+ex);return 1;}finally{if(form!=null)form.Dispose();}}
 }

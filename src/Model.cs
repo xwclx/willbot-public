@@ -90,13 +90,16 @@ namespace UOPilotNew {
         // Alarme 2 removido (decisão do usuário 2026-08-16): a função "Alarme 2
         // (janela + battle)" foi excluída. Elementos antigos desserializam com
         // segurança (XmlSerializer ignora tags desconhecidas).
-        // Deslogar Char: função INDIVIDUAL. Mesma lógica do Alarme (detecção de
-        // mudança na região), mas quando detecta, envia Ctrl+L UMA vez, para e
-        // desativa a própria checkbox. O usuário pode reativar depois.
+        // Deslogar Char: vigia a regiao (como o Alarme) e, a cada mudanca
+        // (edge-trigger via re-arm do baseline), envia em background a sequencia
+        // Ctrl+L 6x + F11 + Ctrl+F11 e, opcionalmente, reloga com Enter apos o
+        // intervalo. O observador permanece ativo.
         public NormalizedClientRectangle LogoutRegion=new NormalizedClientRectangle();
         public bool LogoutEnabled;
         public int LogoutSensitivity=2;
         public int LogoutCooldownMs=2000;
+        public bool LogoutRelogarEnabled;
+        public int LogoutRelogarIntervalMs=3000;
         // Move (aba Tools, decisão do usuário 2026-08-18): vigia a região do
         // battle como o Alarme e, a cada mudança, envia DOIS macros de tecla
         // única em sequência (tecla1 → intervalo1 → tecla2 → intervalo2).
@@ -120,6 +123,7 @@ namespace UOPilotNew {
             if(LogoutRegion==null)LogoutRegion=new NormalizedClientRectangle();LogoutRegion.Normalize();
             if(LogoutSensitivity<1)LogoutSensitivity=1;if(LogoutSensitivity>10)LogoutSensitivity=10;
             if(LogoutCooldownMs<200)LogoutCooldownMs=200;if(LogoutCooldownMs>60000)LogoutCooldownMs=60000;
+            if(LogoutRelogarIntervalMs<1)LogoutRelogarIntervalMs=1;if(LogoutRelogarIntervalMs>60000)LogoutRelogarIntervalMs=60000;
             if(Move==null)Move=new MoveSettings();Move.Normalize();
             if(Walk==null)Walk=new WalkSettings();Walk.Normalize();
         }

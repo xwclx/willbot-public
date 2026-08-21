@@ -252,9 +252,32 @@ namespace UOPilotNew {
         System.Threading.Timer timer; volatile bool running,recalibrating,operationCancelled,masterEnabled,fishingEnabled,fishingStopRequested,trainerRunning,slimeEnabled,monkEnabled;
         bool finalDisposeStarted,ammoStatusSubscribed,suppressAttachCombo,suppressProfileCombo,resumeTransition,hotkeysLoaded,hookInstalled;readonly object monitorGate=new object(),pushSnapshotGate=new object(); readonly HashSet<string> resizeRedetectAttempted=new HashSet<string>();
         readonly AutoFishingController fishingController=new AutoFishingController(); readonly TrainerInputController trainerInput=new TrainerInputController(); readonly PushLootController pushLootController=new PushLootController(); readonly SlimeTrainerController slimeController=new SlimeTrainerController(); readonly MonkTrainerController monkController=new MonkTrainerController(); readonly GeneralController generalController=new GeneralController(); readonly EatFoodController eatFoodController=new EatFoodController(); readonly AlarmController alarmController=new AlarmController(); readonly AlarmController logoutController=new AlarmController(); readonly MoveController moveController=new MoveController(); readonly WalkController walkController=new WalkController(); readonly BattleListDetector battleListDetector=new BattleListDetector();
+        // Sequencia de teclas do "Deslogar Char" (hardcoded por enquanto). Cada
+        // passo envia um chord (Vk + Ctrl) e depois espera DelayMs; o ultimo
+        // passo nao tem espera trailing (o runner nao dorme apos o ultimo envio,
+        // embora o DelayMs fique preenchido para uniformidade/teste).
+        // 6x Ctrl+L (0x4C) a 10000ms de intervalo (t=0,10,20,30,40,50s), F11
+        // (0x7A) em t=5s e Ctrl+F11 (0x7A) em t=15s.
+        internal struct LogoutKeyStep {
+            public readonly ushort Vk;
+            public readonly bool Ctrl;
+            public readonly int DelayMs;
+            public LogoutKeyStep(ushort vk,bool ctrl,int delayMs){Vk=vk;Ctrl=ctrl;DelayMs=delayMs;}
+        }
+        internal static readonly LogoutKeyStep[] LogoutSequence=new LogoutKeyStep[]{
+            new LogoutKeyStep(0x4C,true,5000),
+            new LogoutKeyStep(0x7A,false,5000),
+            new LogoutKeyStep(0x4C,true,5000),
+            new LogoutKeyStep(0x7A,true,5000),
+            new LogoutKeyStep(0x4C,true,10000),
+            new LogoutKeyStep(0x4C,true,10000),
+            new LogoutKeyStep(0x4C,true,10000),
+            new LogoutKeyStep(0x4C,true,10000),
+        };
+        volatile bool logoutSequenceBusy; CancellationTokenSource logoutSequenceCts;
         ClientSelectionOverlay activeOverlay; PointSelectionOverlay activePointOverlay; int tickBusy; TextBox debug;
         Label profileInfo,pinIndicator,status=null,f12Help=null,hpInfo,mpInfo,hpState,mpState,fishingHotkeyHelp,trainerHotkeyHelp,fishingStatus,battleRegionState,slimeMotherState,slimeAttackState,slimeStatus,monkStatus,monkCalibrationState,ammoSourceState,ammoDestinationState,ammoStatus,pushLootDestinationState,pushLootStatus,pushLootHotkey,generalStatus,healStatus,eatFoodStatus,eatFoodPointState,alarmStatus,alarmRegionState,logoutStatus,logoutRegionState,moveStatus,moveRegionState,walkStatus;
-        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled,eatFoodEnable,alarmEnable,logoutEnable,moveEnable,walkEnable; ComboBox attachCombo,slimeButton,profileCombo,moveKey1,moveKey2;         Button profileDelete,stopAllNow,eatFoodStart,alarmSelectRegion,logoutSelectRegion,moveSelectRegion,detectBarsButton; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow,eatFoodInterval,alarmSensitivity,alarmCooldown,logoutSensitivity,logoutCooldown,moveSensitivity,moveCooldown,moveInterval1,moveInterval2,walkStepInterval; TextBox monkTargetName; TableLayoutPanel ruleGrid; Button buyNowButton,activateStripButton;Label licenseExpiryLabel;
+        Control fishingStart; Button fishingTest,ammoTest,ammoStop,slimeTest; CheckBox master,fishingEnable,slimeEnable,monkEnable,ammoConfirmEnter,pushLootEnabled,eatFoodEnable,alarmEnable,logoutEnable,logoutRelogarEnable,moveEnable,walkEnable; ComboBox attachCombo,slimeButton,profileCombo,moveKey1,moveKey2;         Button profileDelete,stopAllNow,eatFoodStart,alarmSelectRegion,logoutSelectRegion,moveSelectRegion,detectBarsButton; NumericUpDown fishingDelay,fishingInterval,fishingCycleLimit,ammoHold,pushLootHold,slimeInterval,monkStopHp,monkResumeHp,monkTargetRow,eatFoodInterval,alarmSensitivity,alarmCooldown,logoutSensitivity,logoutCooldown,logoutRelogarInterval,moveSensitivity,moveCooldown,moveInterval1,moveInterval2,walkStepInterval; TextBox monkTargetName; TableLayoutPanel ruleGrid; Button buyNowButton,activateStripButton;Label licenseExpiryLabel;
         CheckBox[] active=new CheckBox[3]; TextBox[] keys=new TextBox[3]; ComboBox[] manaMode=new ComboBox[3]; NumericUpDown[] threshold=new NumericUpDown[3],minimumMana=new NumericUpDown[3],cooldown=new NumericUpDown[3]; Label[] last=new Label[3];
         CheckBox[] walkStepEnable=new CheckBox[6]; ComboBox[] walkKey=new ComboBox[6]; NumericUpDown[] walkHoldSeconds=new NumericUpDown[6];
         string[] lastRuleReason=new string[3];long[] lastRuleLogTicks=new long[3],sendFailureBackoffUntil=new long[3];
@@ -736,7 +759,7 @@ namespace UOPilotNew {
             StopPushLoot(why);
             StopEatFood(why);
             StopAlarm(why);
-            
+
             StopSpellsOwned(why);
             StopFishing(true,why);
             StopSlime(why);
@@ -801,18 +824,20 @@ namespace UOPilotNew {
             g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));alarmStatus=InfoLabel();alarmStatus.Height=42;alarmStatus.Text="Status: parado — selecione a box do battle";alarmStatus.TextAlign=ContentAlignment.TopLeft;alarmStatus.Padding=new Padding(8);g.Controls.Add(alarmStatus,0,4);g.SetColumnSpan(alarmStatus,2);
             root.Controls.Add(card,0,row);
         }
-        // ---- Deslogar Char (aba Tools): função INDIVIDUAL. Mesma lógica do
-        // Alarme (detecção de mudança na região), mas quando detecta, envia
-        // Ctrl+L UMA vez, desativa a própria checkbox e para. O usuário pode
-        // reativar depois marcando a checkbox novamente.
+        // ---- Deslogar Char (aba Tools): vigia a regiao (como o Alarme) e, a
+        // cada mudanca (edge-trigger via re-arm do baseline), dispara em
+        // background a sequencia Ctrl+L 6x + F11 + Ctrl+F11 e, opcionalmente,
+        // reloga com Enter apos o intervalo. O observador permanece ativo e a
+        // checkbox permanece marcada.
         void BuildLogoutToolsCard(TableLayoutPanel root,int row){
-            TableLayoutPanel g;GroupBox card=NarrowCard("Deslogar Char (Ctrl+L)",251,out g);
-            g.RowCount=5;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
+            TableLayoutPanel g;GroupBox card=NarrowCard("Deslogar Char (Ctrl+L)",284,out g);
+            g.RowCount=6;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
             logoutEnable=new CheckBox();logoutEnable.Text="Deslogar Char (Ctrl+L)";logoutEnable.Dock=DockStyle.Fill;logoutEnable.Padding=new Padding(4,0,0,0);logoutEnable.CheckedChanged+=LogoutEnableChanged;g.Controls.Add(logoutEnable,0,0);g.SetColumnSpan(logoutEnable,2);
             TableLayoutPanel regionRow=Grid(2,1);regionRow.Dock=DockStyle.Fill;regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));logoutSelectRegion=TrainerButton("Selecionar região");logoutSelectRegion.Click+=delegate{SelectLogoutRegion();};regionRow.Controls.Add(logoutSelectRegion,0,0);logoutRegionState=InfoLabel();logoutRegionState.Dock=DockStyle.Fill;regionRow.Controls.Add(logoutRegionState,1,0);AddNarrowField(g,1,"Região",regionRow);
             logoutSensitivity=new NumericUpDown();logoutSensitivity.Minimum=1;logoutSensitivity.Maximum=10;logoutSensitivity.Value=2;logoutSensitivity.MaximumSize=new Size(150,0);logoutSensitivity.ValueChanged+=LogoutSensitivityChanged;AddNarrowField(g,2,"Sensibilidade",logoutSensitivity);
             logoutCooldown=new NumericUpDown();logoutCooldown.Minimum=200;logoutCooldown.Maximum=60000;logoutCooldown.Value=2000;logoutCooldown.Increment=200;logoutCooldown.MaximumSize=new Size(150,0);logoutCooldown.ValueChanged+=LogoutCooldownChanged;AddNarrowField(g,3,"Cooldown ms",logoutCooldown);
-            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));logoutStatus=InfoLabel();logoutStatus.Height=42;logoutStatus.Text="Status: parado — selecione a região a vigiar";logoutStatus.TextAlign=ContentAlignment.TopLeft;logoutStatus.Padding=new Padding(8);g.Controls.Add(logoutStatus,0,4);g.SetColumnSpan(logoutStatus,2);
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute,33));TableLayoutPanel relogarRow=Grid(3,1);relogarRow.Dock=DockStyle.Fill;relogarRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));relogarRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,96));relogarRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,130));logoutRelogarEnable=new CheckBox();logoutRelogarEnable.Text="Relogar (Enter)";logoutRelogarEnable.Dock=DockStyle.Fill;logoutRelogarEnable.Padding=new Padding(4,0,0,0);logoutRelogarEnable.CheckedChanged+=LogoutRelogarChanged;relogarRow.Controls.Add(logoutRelogarEnable,0,0);Label relogarIntervalLabel=NarrowLabel("Intervalo (ms)");relogarRow.Controls.Add(relogarIntervalLabel,1,0);logoutRelogarInterval=new NumericUpDown();logoutRelogarInterval.Minimum=1;logoutRelogarInterval.Maximum=60000;logoutRelogarInterval.Value=3000;logoutRelogarInterval.Increment=100;logoutRelogarInterval.MaximumSize=new Size(130,0);logoutRelogarInterval.Dock=DockStyle.Fill;logoutRelogarInterval.ValueChanged+=LogoutRelogarChanged;relogarRow.Controls.Add(logoutRelogarInterval,2,0);g.Controls.Add(relogarRow,0,4);g.SetColumnSpan(relogarRow,2);
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));logoutStatus=InfoLabel();logoutStatus.Height=42;logoutStatus.Text="Status: parado — vigia a região e envia Ctrl+L 6x + F11 + Ctrl+F11 e reloga";logoutStatus.TextAlign=ContentAlignment.TopLeft;logoutStatus.Padding=new Padding(8);g.Controls.Add(logoutStatus,0,5);g.SetColumnSpan(logoutStatus,2);
             root.Controls.Add(card,0,row);
         }
         // ---- Move (aba Tools): vigia a região do battle (como o Alarme) e, a
@@ -1319,6 +1344,8 @@ namespace UOPilotNew {
             if(logoutEnable!=null)t.LogoutEnabled=logoutEnable.Checked;
             if(logoutSensitivity!=null)t.LogoutSensitivity=(int)logoutSensitivity.Value;
             if(logoutCooldown!=null)t.LogoutCooldownMs=(int)logoutCooldown.Value;
+            if(logoutRelogarEnable!=null)t.LogoutRelogarEnabled=logoutRelogarEnable.Checked;
+            if(logoutRelogarInterval!=null)t.LogoutRelogarIntervalMs=(int)logoutRelogarInterval.Value;
             if(t.Move==null)t.Move=new MoveSettings();
             if(moveEnable!=null)t.Move.Enabled=moveEnable.Checked;
             if(moveSensitivity!=null)t.Move.Sensitivity=(int)moveSensitivity.Value;
@@ -1339,7 +1366,7 @@ namespace UOPilotNew {
                 t.Walk.Steps[i].KeyVk=wv>0?wv:0x26;
                 if(walkHoldSeconds!=null&&walkHoldSeconds[i]!=null)t.Walk.Steps[i].HoldSeconds=(int)walkHoldSeconds[i].Value;
             }
-            
+
         }
         void UpdateToolsUi(){
             if(contentPanels==null||currentProfile==null)return;
@@ -1350,16 +1377,18 @@ namespace UOPilotNew {
             if(alarmRegionState!=null){bool sel=t.AlarmRegion!=null&&t.AlarmRegion.Set;alarmRegionState.Text=sel?"SELECIONADO":"";alarmRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(alarmRegionState,sel?FishingAreaText(t.AlarmRegion):"Selecione a região do alarme");}
             if(logoutRegionState!=null){bool sel=t.LogoutRegion!=null&&t.LogoutRegion.Set;logoutRegionState.Text=sel?"SELECIONADO":"";logoutRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(logoutRegionState,sel?FishingAreaText(t.LogoutRegion):"Selecione a região do Deslogar");}
             if(moveRegionState!=null){bool sel=t.Move!=null&&t.Move.Region!=null&&t.Move.Region.Set;moveRegionState.Text=sel?"SELECIONADO":"";moveRegionState.ForeColor=sel?Color.FromArgb(143,209,127):Color.FromArgb(158,151,135);shellTooltip.SetToolTip(moveRegionState,sel?FishingAreaText(t.Move.Region):"Selecione a região do Move");}
-            
-            
+
+
             SetSelectionButtonsEnabled(contentPanels[4],startsAllowed);
             if(eatFoodEnable!=null)eatFoodEnable.Enabled=startsAllowed;
             if(alarmEnable!=null)alarmEnable.Enabled=startsAllowed;
             if(logoutEnable!=null)logoutEnable.Enabled=startsAllowed;
+            if(logoutRelogarEnable!=null)logoutRelogarEnable.Enabled=startsAllowed;
+            if(logoutRelogarInterval!=null)logoutRelogarInterval.Enabled=startsAllowed;
             if(moveEnable!=null)moveEnable.Enabled=startsAllowed;
 
 
-            
+
             if(eatFoodInterval!=null)eatFoodInterval.Enabled=startsAllowed;
             if(alarmSensitivity!=null)alarmSensitivity.Enabled=startsAllowed;
             if(alarmCooldown!=null)alarmCooldown.Enabled=startsAllowed;
@@ -1389,7 +1418,7 @@ namespace UOPilotNew {
             if(moveEnable!=null&&moveEnable.Checked!=moveRunning){loadingUi=true;try{moveEnable.Checked=moveRunning;}finally{loadingUi=false;}}
             if(walkEnable!=null&&walkEnable.Checked!=walkRunning){loadingUi=true;try{walkEnable.Checked=walkRunning;}finally{loadingUi=false;}}
 
-            
+
             RefreshHotkeyUi();
         }
         void LoadToolsUi(){
@@ -1407,6 +1436,8 @@ namespace UOPilotNew {
                 if(logoutEnable!=null)logoutEnable.Checked=t.LogoutEnabled;
                 if(logoutSensitivity!=null)logoutSensitivity.Value=t.LogoutSensitivity;
                 if(logoutCooldown!=null)logoutCooldown.Value=t.LogoutCooldownMs;
+                if(logoutRelogarEnable!=null)logoutRelogarEnable.Checked=t.LogoutRelogarEnabled;
+                if(logoutRelogarInterval!=null)logoutRelogarInterval.Value=t.LogoutRelogarIntervalMs;
                 if(t.Move==null)t.Move=new MoveSettings();
                 if(moveEnable!=null)moveEnable.Checked=t.Move.Enabled;
                 if(moveSensitivity!=null)moveSensitivity.Value=t.Move.Sensitivity;
@@ -1428,7 +1459,7 @@ namespace UOPilotNew {
 
 
 
-                
+
             }finally{loadingUi=false;}
             UpdateToolsUi();
         }
@@ -1580,21 +1611,23 @@ namespace UOPilotNew {
             try { System.Console.Beep(1200, 300); } catch { }
             Ui(delegate{if(alarmStatus!=null)alarmStatus.Text="Status: ALARME! "+message;Log("Alarme: "+message);});
         }
-        void SendCtrlLTo(IntPtr hwnd,string moduleName){
+        void SendKeyChordTo(IntPtr hwnd,ushort vk,bool ctrl,string moduleName){
             if(hwnd==IntPtr.Zero)return;
+            string keyName=(ctrl?"Ctrl+":"")+GeneralController.KeyNameFor(vk);
+            string purpose=(vk==0x4C&&ctrl)?" (deslogar char)":"";
             // O client DeusOld/Tibia lê o teclado via DirectInput (polling a cada
             // frame). A estratégia principal é: trazer o jogo para o foco com
             // workaround do foreground lock e enviar o chord SEGURANDO as teclas
             // por ~150ms (um toque instantâneo é perdido pelo polling do jogo).
-            if(!Native.ForceForeground(hwnd)){Log(moduleName+": falha de foco para Ctrl+L — zero input");return;}
+            if(!Native.ForceForeground(hwnd)){Log(moduleName+": falha de foco para "+keyName+" — zero input");return;}
             System.Threading.Thread.Sleep(120);
             bool focused=Native.GetForegroundWindow()==hwnd;
             long op=AutomationRuntime.Input.NextOperationId();
             string error;
             bool ok=false;
             if(focused){
-                ok=AutomationRuntime.Input.SendChordHeld(op,0x4C,true,false,false,150,delegate{return Native.GetForegroundWindow()==hwnd;},out error);
-                Log(moduleName+": "+(ok?"Ctrl+L enviado e segurado (deslogar char)":"Ctrl+L falhou via SendInput — "+error));
+                ok=AutomationRuntime.Input.SendChordHeld(op,vk,ctrl,false,false,150,delegate{return Native.GetForegroundWindow()==hwnd;},out error);
+                Log(moduleName+": "+(ok?keyName+" enviado e segurado"+purpose:keyName+" falhou via SendInput — "+error));
             }else{
                 Log(moduleName+": foco não confirmado; tentando post direto na janela");
             }
@@ -1603,17 +1636,18 @@ namespace UOPilotNew {
             // WM_KEYDOWN, mas não custa tentar antes de desistir.
             if(!ok){
                 int postError;
-                if(Native.PostKeyChord(hwnd,0x4C,true,false,false,out postError)){
-                    Log(moduleName+": Ctrl+L enviado via post (fallback)");
+                if(Native.PostKeyChord(hwnd,vk,ctrl,false,false,out postError)){
+                    Log(moduleName+": "+keyName+" enviado via post (fallback)");
                 }else{
                     Log(moduleName+": post fallback falhou (código "+postError+")");
                 }
             }
         }
-        // ---- Deslogar Char (aba Tools): função INDIVIDUAL. Mesma lógica do
-        // Alarme (AlarmController detecta mudança na região), mas quando detecta,
-        // envia Ctrl+L UMA vez, desativa a própria checkbox e para. O usuário
-        // pode reativar depois marcando a checkbox novamente.
+        // ---- Deslogar Char (aba Tools): vigia a regiao (como o Alarme) e, a
+        // cada mudanca (edge-trigger via re-arm do baseline), dispara em
+        // background a sequencia Ctrl+L 6x + F11 + Ctrl+F11 e, opcionalmente,
+        // reloga com Enter apos o intervalo. O observador permanece ativo e a
+        // checkbox permanece marcada.
         void SetLogoutEnable(bool value){
             if(value&&!editionGate.IsAllowed(LicenseModule.Tools)){logoutEnabled=false;if(logoutStatus!=null)logoutStatus.Text="Status: "+EditionGate.BlockMessage;value=false;}
             else if(value&&automationSupervisor.BlocksNonHealStarts&&!resumeTransition){logoutEnabled=false;if(logoutStatus!=null)logoutStatus.Text="Status: Pausado";value=false;}
@@ -1647,11 +1681,12 @@ namespace UOPilotNew {
                 out error)){
                 SetLogoutEnable(false);logoutStatus.Text="Status: início recusado — "+error;return;
             }
-            if(logoutStatus!=null)logoutStatus.Text="Status: vigiando região — ao detectar mudança envia Ctrl+L e desativa";
+            if(logoutStatus!=null)logoutStatus.Text="Status: vigiando região — ao detectar mudança envia Ctrl+L 6x + F11 + Ctrl+F11";
             if(logoutStatusTimer==null)logoutStatusTimer=new System.Threading.Timer(LogoutStatusTick,null,400,400);
             UpdateToolsUi();
         }
         bool StopLogout(string why){
+            CancelLogoutSequence();
             if(logoutStatusTimer!=null){logoutStatusTimer.Dispose();logoutStatusTimer=null;}
             bool ok=logoutController.Stop();
             if(logoutStatus!=null)logoutStatus.Text=ok?"Status: parado — "+why:"Status: CRÍTICA — worker/cleanup Deslogar pendente; STOP ALL tentará novamente";
@@ -1666,14 +1701,72 @@ namespace UOPilotNew {
             }
         }
         void LogoutFiredHandler(string message){
-            // Disparou: envia Ctrl+L UMA vez, desativa a própria checkbox e para.
-            if(target!=IntPtr.Zero)SendCtrlLTo(target,"Deslogar Char");
+            // Disparou na mudanca de regiao: re-arma o baseline (edge-trigger) e
+            // roda a sequencia em background. O observador continua ativo e a
+            // checkbox continua marcada; uma segunda mudanca durante a sequencia
+            // e ignorada (logoutSequenceBusy).
+            if(logoutSequenceBusy)return;
+            IntPtr hwnd=target;
+            if(hwnd==IntPtr.Zero)return;
+            string rearmError;
+            if(!logoutController.Calibrate(out rearmError))Log("Deslogar Char: re-arm do baseline falhou — "+rearmError);
+            CancellationTokenSource cts=new CancellationTokenSource();
+            CancellationTokenSource previous=Interlocked.Exchange(ref logoutSequenceCts,cts);
+            if(previous!=null){try{previous.Dispose();}catch{}}
+            logoutSequenceBusy=true;
             Ui(delegate{
-                SetLogoutEnable(false);
-                StopLogout("Ctrl+L enviado (deslogar char)");
-                if(logoutStatus!=null)logoutStatus.Text="Status: Ctrl+L enviado — deslogar concluído; reative pela checkbox se quiser";
-                Log("Deslogar Char: Ctrl+L enviado e função desativada.");
+                if(logoutStatus!=null)logoutStatus.Text="Status: mudança detectada — enviando sequência Ctrl+L 6x + F11 + Ctrl+F11";
+                Log("Deslogar Char: "+message);
             });
+            Thread worker=new Thread(delegate(){RunLogoutSequence(hwnd,cts);});
+            worker.IsBackground=true;worker.Name="LogoutSequence";
+            try{worker.Start();}catch(Exception ex){logoutSequenceBusy=false;Log("Deslogar Char: falha ao iniciar sequência — "+ex.Message);}
+        }
+        void RunLogoutSequence(IntPtr hwnd,CancellationTokenSource cts){
+            try{
+                for(int i=0;i<LogoutSequence.Length;i++){
+                    if(cts.IsCancellationRequested||!logoutEnabled||operationCancelled||automationSupervisor.BlocksNonHealStarts){Log("Deslogar Char: sequência cancelada antes do passo "+(i+1));return;}
+                    LogoutKeyStep step=LogoutSequence[i];
+                    SendKeyChordTo(hwnd,step.Vk,step.Ctrl,"Deslogar Char");
+                    if(i<LogoutSequence.Length-1){
+                        if(!WaitLogoutDelay(step.DelayMs,cts)){Log("Deslogar Char: sequência cancelada durante a espera");return;}
+                    }
+                }
+                // Relogar (Enter) opcional apos a sequencia, se habilitado.
+                ToolsSettings t=currentProfile!=null?currentProfile.Tools:null;
+                bool relogar=t!=null&&t.LogoutRelogarEnabled;
+                int intervalMs=t!=null?t.LogoutRelogarIntervalMs:3000;
+                if(relogar&&!cts.IsCancellationRequested&&logoutEnabled&&!operationCancelled&&!automationSupervisor.BlocksNonHealStarts){
+                    if(intervalMs>0&&!WaitLogoutDelay(intervalMs,cts)){Log("Deslogar Char: relogar cancelado durante a espera");return;}
+                    if(cts.IsCancellationRequested||!logoutEnabled||operationCancelled||automationSupervisor.BlocksNonHealStarts)return;
+                    SendKeyChordTo(hwnd,0x0D,false,"Deslogar Char");
+                    Log("Deslogar Char: Enter enviado para relogar");
+                }
+                Ui(delegate{if(logoutStatus!=null)logoutStatus.Text="Status: sequência concluída — vigiando região";});
+            }catch(Exception ex){
+                Log("Deslogar Char: sequência falhou — "+ex.Message);
+            }finally{
+                logoutSequenceBusy=false;
+                try{cts.Dispose();}catch{}
+            }
+        }
+        bool WaitLogoutDelay(int delayMs,CancellationTokenSource cts){
+            int elapsed=0;
+            while(elapsed<delayMs){
+                if(cts.IsCancellationRequested||!logoutEnabled||operationCancelled||automationSupervisor.BlocksNonHealStarts)return false;
+                Thread.Sleep(Math.Min(50,delayMs-elapsed));
+                elapsed+=50;
+            }
+            return true;
+        }
+        void CancelLogoutSequence(){
+            CancellationTokenSource cts=logoutSequenceCts;
+            logoutSequenceBusy=false;
+            if(cts!=null){try{cts.Cancel();}catch{}}
+        }
+        void LogoutRelogarChanged(object sender,EventArgs e){
+            if(loadingUi||currentProfile==null)return;
+            SyncTools();string error;if(!Store.Save(cfg,out error))Log("Falha ao salvar relogar do Deslogar: "+ShortError(error));
         }
         void LogoutSensitivityChanged(object sender,EventArgs e){
             if(loadingUi||currentProfile==null)return;
@@ -1785,7 +1878,7 @@ namespace UOPilotNew {
         void MoveStatusTick(object state){
             if(InvokeRequired){try{BeginInvoke(new Action(delegate{MoveStatusTick(state);}));}catch{}return;}
             uint observedPid;
-            if(moveEnabled&&automationSupervisor.State==AutomationSupervisorState.Running&&(!profileActive||!Valid(target,out observedPid)||observedPid!=targetPid)){StopMove("alvo invalidado");return;}
+            if(moveEnabled&&automationSupervisor.State==AutomationSupervisorState.Running&&(!profileActive||!TargetAlive(target,out observedPid)||observedPid!=targetPid)){StopMove("alvo invalidado");return;}
             if(moveController.IsRunning&&moveStatus!=null){
                 string lastError=moveController.LastError;
                 if(lastError!=null&&lastError.Length>0)moveStatus.Text="Status: vigiando — "+lastError;
@@ -1917,6 +2010,10 @@ namespace UOPilotNew {
         void FishingStatusChanged(AutoFishingStatus value){Ui(delegate{fishingStatus.Text="Status: "+value.Message;if(value.Message.StartsWith("Água/Mar:",StringComparison.Ordinal))Log(value.Message);UpdateFishingControls();if(!value.Running&&value.Message.StartsWith("Auto Fishing encerrado:")&&value.Message.IndexOf("cancelado",StringComparison.OrdinalIgnoreCase)<0){SetFishingEnable(false);Log("Falha Auto Fishing: "+value.Message);}});}
         bool StopFishing(bool disableEnable,string why){fishingStopRequested=true;if(disableEnable)SetFishingEnable(false);if(disableEnable&&activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();bool stopped=fishingController.Stop();UpdateFishingControls();if(fishingStatus!=null)fishingStatus.Text=stopped?"Status: parado — "+why:"Status: CRÍTICA — worker/cleanup Fishing pendente; STOP ALL tentará novamente";if(!stopped)Log("CRÍTICA: Auto Fishing não confirmou parada/cleanup; estado preservado para retry.");return stopped;}
         bool Valid(IntPtr h,out uint pid) {pid=0;if(h==IntPtr.Zero||h==Handle||!Native.IsWindow(h)||!Native.IsWindowVisible(h)||Native.IsIconic(h))return false;Native.GetWindowThreadProcessId(h,out pid);return pid!=0;}
+        // Alvo ainda vivo (janela existe e PID bate) mesmo minimizada/invisível:
+        // o Move usa PostMessage (funciona em background) e o observador segue
+        // tentando capturar; só deve parar em STOP ALL ou desmarcando a box.
+        bool TargetAlive(IntPtr h,out uint pid) {pid=0;if(h==IntPtr.Zero||h==Handle||!Native.IsWindow(h))return false;Native.GetWindowThreadProcessId(h,out pid);return pid!=0;}
         Bitmap CaptureClient(out string err) { return CaptureClient(out err,false); }
         Bitmap CaptureClient(out string err,bool checkSize) {err="";uint pid;if(!Valid(target,out pid)||pid!=targetPid){err="alvo inválido/PID mudou";return null;}Rectangle r;if(!Native.Client(target,out r)){err="cliente indisponível";return null;}if(checkSize&&calibratedSize!=Size.Empty&&(r.Width!=calibratedSize.Width||r.Height!=calibratedSize.Height)){err="cliente redimensionado; recalibração obrigatória";return null;}try{Bitmap b=new Bitmap(r.Width,r.Height,PixelFormat.Format24bppRgb);using(Graphics g=Graphics.FromImage(b))g.CopyFromScreen(r.Location,Point.Empty,r.Size);return b;}catch(Exception ex){err="captura falhou: "+ex.Message;return null;}}
         bool BarContext(long expected,out Rectangle client,out Rectangle hpBounds,out Rectangle mpBounds,out string error){
@@ -2005,7 +2102,7 @@ namespace UOPilotNew {
         protected override void OnFormClosing(FormClosingEventArgs e){StopBarRefresh();SetMaster(false);SetFishingEnable(false);SetSlimeEnable(false);SetMonkEnable(false);SetGeneralEnableAll(false);operationCancelled=true;fishingStopRequested=true;Interlocked.Increment(ref generation);if(activeOverlay!=null&&!activeOverlay.IsDisposed)activeOverlay.Close();if(activePointOverlay!=null&&!activePointOverlay.IsDisposed)activePointOverlay.Close();fishingController.Stop();StopEatFood("fechamento");StopAlarm("fechamento");StopLogout("fechamento");StopMove("fechamento");StopWalk("fechamento");StopSlime("fechamento");StopMonk("fechamento");StopTrainer("fechamento");StopGeneral("fechamento");base.OnFormClosing(e);}
         protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(!finalDisposeStarted&&hotkeysLoaded&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(Handle,out error)&&error.Length>0)Log("Hotkeys: "+error);RefreshHotkeyUi();}}
         protected override void OnHandleDestroyed(EventArgs e){if(!finalDisposeStarted&&globalHotkeyManager!=null){string error;if(!globalHotkeyManager.ReRegisterAll(IntPtr.Zero,true,out error)&&error.Length>0)Log("Hotkeys cleanup: "+error);RefreshHotkeyUi();}base.OnHandleDestroyed(e);}
-        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){            finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopProfileWatch();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();eatFoodController.Dispose();alarmController.Dispose();if(alarmStatusTimer!=null){alarmStatusTimer.Dispose();alarmStatusTimer=null;}logoutController.Dispose();if(logoutStatusTimer!=null){logoutStatusTimer.Dispose();logoutStatusTimer=null;}moveController.Dispose();if(moveStatusTimer!=null){moveStatusTimer.Dispose();moveStatusTimer=null;}walkController.Dispose();if(walkStatusTimer!=null){walkStatusTimer.Dispose();walkStatusTimer=null;}fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
+        protected override void Dispose(bool disposing){if(disposing&&!finalDisposeStarted){            finalDisposeStarted=true;StopLicenseReevaluationTimer();StopBarRefresh();StopProfileWatch();StopSpellsOwned("descarte definitivo");pushLootController.Dispose();eatFoodController.Dispose();alarmController.Dispose();if(alarmStatusTimer!=null){alarmStatusTimer.Dispose();alarmStatusTimer=null;}CancelLogoutSequence();logoutController.Dispose();if(logoutStatusTimer!=null){logoutStatusTimer.Dispose();logoutStatusTimer=null;}moveController.Dispose();if(moveStatusTimer!=null){moveStatusTimer.Dispose();moveStatusTimer=null;}walkController.Dispose();if(walkStatusTimer!=null){walkStatusTimer.Dispose();walkStatusTimer=null;}fishingController.Dispose();slimeController.Dispose();monkController.Dispose();generalController.Dispose();trainerInput.Dispose();spellInputController.Dispose();globalHotkeyManager.Dispose();keyboardHook.Dispose();NavIconCache.DisposeAll();LogoCache.DisposeAll();if(appIcon!=null){try{appIcon.Dispose();}catch{}appIcon=null;}if(shellTooltip!=null){shellTooltip.Dispose();shellTooltip=null;}if(generalTooltip!=null){generalTooltip.Dispose();generalTooltip=null;}}base.Dispose(disposing);}
         protected override void OnShown(EventArgs e){base.OnShown(e);if(master!=null){master.CheckedChanged+=MasterHealChanged;TableLayoutPanel line=master.Parent as TableLayoutPanel;if(line!=null){healStatus=line.GetControlFromPosition(1,0) as Label;if(healStatus!=null)healStatus.Text="Heal desativado";}}if(!string.IsNullOrEmpty(cfg.TargetTitle))Log("Configuração carregada; alvo persistido requer nova seleção explícita.");RequireLoginIfNeeded();}
         void MasterHealChanged(object sender,EventArgs e){if(loadingUi)return;if(!GuardHealStartToggle(master))return;masterEnabled=master.Checked;if(masterEnabled&&running)return;ReconcileHealState();}
         protected override void OnClosed(EventArgs e){hotkeyCaptureCoordinator.Dispose();StopPushLoot("fechamento");base.OnClosed(e);}
