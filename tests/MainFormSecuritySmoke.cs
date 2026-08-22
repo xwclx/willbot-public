@@ -430,8 +430,8 @@ class MainFormSecuritySmoke {
             TabControl toolsTabs=null;foreach(Control c in All(form))if(c.Name=="toolsTabs"){toolsTabs=c as TabControl;break;}
             Need(toolsTabs!=null,"toolsTabs ausente em Tools");
             Need(toolsTabs.Multiline,"toolsTabs não usa Multiline (abas precisam quebrar linha)");
-            Need(toolsTabs.TabPages.Count==7,"Tools deveria ter 7 sub-abas (Push Loot, Eat Food, Alarme, Deslogar, Move, Move 2, Walk)");
-            Need(toolsTabs.TabPages[5].Text=="Move 2","sub-aba Move 2 (Targeting) ausente em Tools");
+            Need(toolsTabs.TabPages.Count==7,"Tools deveria ter 7 sub-abas (Push Loot, Eat Food, Alarme, Deslogar, Move, Walk 2, Walk)");
+            Need(toolsTabs.TabPages[5].Text=="Walk 2","sub-aba Walk 2 (Targeting) ausente em Tools");
             Need(toolsTabs.TabPages[toolsTabs.TabPages.Count-1].Text=="Walk","última sub-aba de Tools não é Walk");
             Rectangle moveTabRect=toolsTabs.GetTabRect(toolsTabs.TabPages.Count-1);
             Need(moveTabRect.X+moveTabRect.Width<=toolsTabs.DisplayRectangle.Width,"aba Walk fica escondida atrás da rolagem de abas em "+uiSize.Width+"x"+uiSize.Height+" (não cabe na faixa visível)");

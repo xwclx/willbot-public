@@ -141,18 +141,8 @@ namespace UOPilotNew {
         public string Key2Name="F2";
         public int Key2Vk=0x71;
         public int Interval2Ms=1000;
-        // Move 2 (Targeting): vigia uma região de battle separada; quando muda,
-        // envia a tecla de ataque (espaço) repetidamente; quando volta ao
-        // original, executa a sequência de move acima (tecla1 → tecla2).
-        public bool TargetingEnabled;
-        public NormalizedClientRectangle TargetingRegion=new NormalizedClientRectangle();
-        public string TargetingAttackKeyName="Space";
-        public int TargetingAttackKeyVk=0x20;
-        public int TargetingAttackIntervalMs=400;
-        public int TargetingMoveIntervalMs=2000;
         public void Normalize(){
             if(Region==null)Region=new NormalizedClientRectangle();Region.Normalize();
-            if(TargetingRegion==null)TargetingRegion=new NormalizedClientRectangle();TargetingRegion.Normalize();
             if(Sensitivity<1)Sensitivity=1;if(Sensitivity>10)Sensitivity=10;
             if(CooldownMs<200)CooldownMs=200;if(CooldownMs>60000)CooldownMs=60000;
             if(Key1Name==null)Key1Name="";Key1Name=Key1Name.Trim();if(Key1Name.Length==0)Key1Name="F1";
@@ -161,10 +151,6 @@ namespace UOPilotNew {
             if(Key2Vk<0x08)Key2Vk=0x08;if(Key2Vk>0xFE)Key2Vk=0xFE;
             if(Interval1Ms<1)Interval1Ms=1;if(Interval1Ms>60000)Interval1Ms=60000;
             if(Interval2Ms<1)Interval2Ms=1;if(Interval2Ms>60000)Interval2Ms=60000;
-            if(TargetingAttackKeyName==null)TargetingAttackKeyName="";TargetingAttackKeyName=TargetingAttackKeyName.Trim();if(TargetingAttackKeyName.Length==0)TargetingAttackKeyName="Space";
-            if(TargetingAttackKeyVk<0x08)TargetingAttackKeyVk=0x08;if(TargetingAttackKeyVk>0xFE)TargetingAttackKeyVk=0xFE;
-            if(TargetingAttackIntervalMs<50)TargetingAttackIntervalMs=50;if(TargetingAttackIntervalMs>60000)TargetingAttackIntervalMs=60000;
-            if(TargetingMoveIntervalMs<100)TargetingMoveIntervalMs=100;if(TargetingMoveIntervalMs>60000)TargetingMoveIntervalMs=60000;
         }
     }
     // Walk (aba Tools): loop infinito de setas (etapas 1..6). Cada etapa segura
@@ -186,6 +172,14 @@ namespace UOPilotNew {
         public bool Enabled;
         public WalkStep[] Steps;
         public int StepIntervalMs=1000;
+        // Walk 2 (Targeting): vigia uma região de battle separada; quando muda,
+        // envia a tecla de ataque (espaço) repetidamente; quando volta ao
+        // original, retoma o loop de setas do Walk.
+        public bool TargetingEnabled;
+        public NormalizedClientRectangle TargetingRegion=new NormalizedClientRectangle();
+        public string TargetingAttackKeyName="Space";
+        public int TargetingAttackKeyVk=0x20;
+        public int TargetingAttackIntervalMs=400;
         public WalkSettings(){Steps=new WalkStep[6];for(int i=0;i<6;i++)Steps[i]=new WalkStep();}
         public void Normalize(){
             WalkStep[] source=Steps;
@@ -196,6 +190,10 @@ namespace UOPilotNew {
             Steps=normalized;
             for(int i=0;i<6;i++)Steps[i].Normalize();
             if(StepIntervalMs<1)StepIntervalMs=1;if(StepIntervalMs>60000)StepIntervalMs=60000;
+            if(TargetingRegion==null)TargetingRegion=new NormalizedClientRectangle();TargetingRegion.Normalize();
+            if(TargetingAttackKeyName==null)TargetingAttackKeyName="";TargetingAttackKeyName=TargetingAttackKeyName.Trim();if(TargetingAttackKeyName.Length==0)TargetingAttackKeyName="Space";
+            if(TargetingAttackKeyVk<0x08)TargetingAttackKeyVk=0x08;if(TargetingAttackKeyVk>0xFE)TargetingAttackKeyVk=0xFE;
+            if(TargetingAttackIntervalMs<50)TargetingAttackIntervalMs=50;if(TargetingAttackIntervalMs>60000)TargetingAttackIntervalMs=60000;
         }
     }
     public class PushLootSettings {

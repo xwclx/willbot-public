@@ -3,16 +3,15 @@ using System.Drawing;
 using System.Threading;
 
 namespace UOPilotNew {
-    // Move 2 (Targeting): vigia uma região do BATTLE separada. Quando o
-    // conteúdo muda (monstro apareceu), envia a tecla de ataque (espaço)
-    // repetidamente a cada TargetingAttackIntervalMs. Quando o conteúdo volta
-    // ao baseline original ("battle original"), executa a sequência de move
-    // (tecla1 → intervalo1 → tecla2 → intervalo2) e continua a cada
-    // TargetingMoveIntervalMs enquanto a região permanecer limpa.
+    // Walk 2 (Targeting): combina o loop de setas do Walk com um observador de
+    // BATTLE. Quando a região do battle muda (monstro apareceu), envia a tecla
+    // de ataque (espaço) repetidamente a cada TargetingAttackIntervalMs. Quando
+    // o conteúdo volta ao baseline original, retoma o loop de setas do Walk
+    // (etapas 1..6, na ordem, pulando desativadas).
     //
-    // Input em background via PostMessage direto ao HWND (como o Move 1), sem
+    // Input em background via PostMessage direto ao HWND (como o Walk), sem
     // foreground lock. Não adquire lease nem toca o InputCoordinator.
-    public sealed class Move2Controller : IDisposable {
+    public sealed class Walk2Controller : IDisposable {
         readonly object gate = new object();
         readonly IAlarmPlatform platform;
         readonly Func<IntPtr, ushort, bool, string> backgroundSender;
@@ -29,10 +28,13 @@ namespace UOPilotNew {
         Rectangle clientRect;
         ushort attackVk;
         int attackIntervalMs;
-        ushort vk1, vk2;
-        int interval1Ms, interval2Ms;
-        int moveIntervalMs;
-        string attackName, key1Name, key2Name;
+        string attackName;
+        // Walk steps (mesma configuração do Walk 1).
+        bool[] enabled = new bool[6];
+        ushort[] vk = new ushort[6];
+        string[] names = new string[6];
+        int[] holdMs = new int[6];
+        int stepIntervalMs;
         byte[] baseline;
         int sensitivity = 2;
         string lastError = "";
@@ -41,8 +43,8 @@ namespace UOPilotNew {
         public bool IsRunning { get { lock (gate) return running; } }
         public string LastError { get { lock (gate) return lastError; } }
 
-        public Move2Controller() : this(new NativeAlarmPlatform(), null) { }
-        public Move2Controller(IAlarmPlatform platform, Func<IntPtr, ushort, bool, string> backgroundSender) {
+        public Walk2Controller() : this(new NativeAlarmPlatform(), null) { }
+        public Walk2Controller(IAlarmPlatform platform, Func<IntPtr, ushort, bool, string> backgroundSender) {
             if (platform == null) throw new ArgumentNullException("platform");
             this.platform = platform;
             this.backgroundSender = backgroundSender != null ? backgroundSender : DefaultBackgroundSender;
@@ -55,32 +57,40 @@ namespace UOPilotNew {
 
         public void SetSensitivity(int value) { lock (gate) { sensitivity = value < 1 ? 1 : value > 10 ? 10 : value; } }
 
-        public bool Start(IntPtr targetHwnd, uint targetPid, Rectangle client, NormalizedClientRectangle targetingRegion, ushort attackKey, int attackInterval, ushort moveKey1, int interval1, ushort moveKey2, int interval2, int moveInterval, int sens, long generationValue, Func<long> current, Func<bool> stop, out string error) {
+        public bool Start(IntPtr targetHwnd, uint targetPid, Rectangle client, NormalizedClientRectangle targetingRegion, ushort attackKey, int attackInterval, WalkSettings walk, int sens, long generationValue, Func<long> current, Func<bool> stop, out string error) {
             error = "";
             if (targetHwnd == IntPtr.Zero || targetPid == 0) { error = "alvo/PID ausente"; return false; }
             if (targetingRegion == null || !targetingRegion.Set || targetingRegion.ReferenceWidth <= 0 || targetingRegion.ReferenceHeight <= 0 || targetingRegion.W <= 0 || targetingRegion.H <= 0) { error = "região de Targeting não calibrada"; return false; }
             if (client.Width <= 0 || client.Height <= 0) { error = "área cliente inválida"; return false; }
             string an = GeneralController.KeyNameFor(attackKey);
-            string n1 = GeneralController.KeyNameFor(moveKey1), n2 = GeneralController.KeyNameFor(moveKey2);
-            if (an.Length == 0 || n1.Length == 0 || n2.Length == 0) { error = "tecla de ataque/move inválida"; return false; }
+            if (an.Length == 0) { error = "tecla de ataque inválida"; return false; }
             if (attackInterval < 50) attackInterval = 50; if (attackInterval > 60000) attackInterval = 60000;
-            if (interval1 < 1) interval1 = 1; if (interval1 > 60000) interval1 = 60000;
-            if (interval2 < 1) interval2 = 1; if (interval2 > 60000) interval2 = 60000;
-            if (moveInterval < 100) moveInterval = 100; if (moveInterval > 60000) moveInterval = 60000;
+            if (walk == null) { error = "configuração de Walk ausente"; return false; }
             lock (gate) {
-                if (disposed) { error = "controller Move 2 encerrado"; return false; }
-                if (running || worker != null) { error = "Move 2 já está ativo"; return false; }
+                if (disposed) { error = "controller Walk 2 encerrado"; return false; }
+                if (running || worker != null) { error = "Walk 2 já está ativo"; return false; }
+                WalkStep[] src = walk.Steps;
+                for (int i = 0; i < 6; i++) {
+                    WalkStep s = (src != null && i < src.Length) ? src[i] : null;
+                    if (s == null) { enabled[i] = false; vk[i] = 0x26; names[i] = "Up"; holdMs[i] = 1000; continue; }
+                    int v = s.KeyVk;
+                    if (v != 0x25 && v != 0x26 && v != 0x27 && v != 0x28) { enabled[i] = false; v = 0x26; }
+                    string n = GeneralController.KeyNameFor(v);
+                    if (n.Length == 0) n = "Up";
+                    int h = s.HoldSeconds; if (h < 1) h = 1; if (h > 600) h = 600;
+                    enabled[i] = s.Enabled; vk[i] = (ushort)v; names[i] = n; holdMs[i] = h * 1000;
+                }
+                int interval = walk.StepIntervalMs; if (interval < 1) interval = 1; if (interval > 60000) interval = 60000;
+                stepIntervalMs = interval;
                 hwnd = targetHwnd; pid = targetPid; clientRect = client; region = targetingRegion.Copy();
-                attackVk = attackKey; attackIntervalMs = attackInterval;
-                vk1 = moveKey1; vk2 = moveKey2; interval1Ms = interval1; interval2Ms = interval2; moveIntervalMs = moveInterval;
-                attackName = an; key1Name = n1; key2Name = n2;
+                attackVk = attackKey; attackIntervalMs = attackInterval; attackName = an;
                 sensitivity = sens < 1 ? 1 : sens > 10 ? 10 : sens;
                 generation = generationValue; currentGeneration = current; stopRequested = stop;
                 baseline = null; lastError = "";
                 running = true;
-                worker = new Thread(new ThreadStart(Run)); worker.IsBackground = true; worker.Name = "Move2";
+                worker = new Thread(new ThreadStart(Run)); worker.IsBackground = true; worker.Name = "Walk2";
             }
-            try { worker.Start(); } catch (Exception ex) { lock (gate) { running = false; worker = null; } error = "falha ao iniciar worker Move 2: " + ex.Message; return false; }
+            try { worker.Start(); } catch (Exception ex) { lock (gate) { running = false; worker = null; } error = "falha ao iniciar worker Walk 2: " + ex.Message; return false; }
             return true;
         }
 
@@ -98,7 +108,6 @@ namespace UOPilotNew {
 
         void Run() {
             try {
-                // Baseline do "battle original": primeiro frame capturado com sucesso.
                 while (true) {
                     if (!Authorized()) return;
                     Bitmap frame; string err;
@@ -109,8 +118,9 @@ namespace UOPilotNew {
                     } finally { frame.Dispose(); }
                     if (!Sleep(500)) return;
                 }
-                Publish("Move 2 (Targeting) iniciado — baseline do battle capturado");
+                Publish("Walk 2 (Targeting) iniciado — baseline do battle capturado");
                 bool inCombat = false;
+                int step = 0;
                 while (true) {
                     if (!Authorized()) return;
                     Bitmap current; string err2;
@@ -129,48 +139,64 @@ namespace UOPilotNew {
                     } finally { current.Dispose(); }
                     if (changed) {
                         if (!inCombat) { inCombat = true; Publish("battle mudou — combatendo (" + attackName + ")"); }
-                        SendKey(attackVk, attackName);
+                        PressKey(attackVk, attackName);
                         if (!Sleep(attackIntervalMs)) return;
                     } else {
-                        if (inCombat) { inCombat = false; Publish("battle original — retomando comandos de move"); }
-                        RunMoveSequence();
-                        if (!Sleep(moveIntervalMs)) return;
+                        if (inCombat) { inCombat = false; Publish("battle original — retomando walk"); }
+                        int next = RunWalkStep(step);
+                        if (next < 0) return;
+                        step = next;
                     }
                 }
             } catch (Exception ex) {
-                lock (gate) lastError = "Move 2 falhou seguro: " + ex.Message;
+                lock (gate) lastError = "Walk 2 falhou seguro: " + ex.Message;
             } finally {
                 lock (gate) { if (worker == Thread.CurrentThread) worker = null; running = false; }
             }
         }
 
-        bool RunMoveSequence() {
-            Publish("move: " + key1Name + " → " + interval1Ms + " ms → " + key2Name + " → " + interval2Ms + " ms");
-            bool ok1 = SendKey(vk1, key1Name);
-            if (ok1) {
-                if (!Sleep(interval1Ms)) return false;
-                if (Authorized()) {
-                    SendKey(vk2, key2Name);
-                    if (!Sleep(interval2Ms)) return false;
-                }
+        // Executa uma etapa do Walk (a próxima ativa a partir de startIdx) e
+        // retorna o índice da PRÓXIMA etapa; -1 em caso de parada/erro.
+        int RunWalkStep(int startIdx) {
+            for (int attempt = 0; attempt < 6; attempt++) {
+                int i = (startIdx + attempt) % 6;
+                bool en; ushort v; string n; int hold;
+                lock (gate) { en = enabled[i]; v = vk[i]; n = names[i]; hold = holdMs[i]; }
+                if (!en) continue;
+                if (!Authorized()) return -1;
+                Publish("etapa " + (i + 1) + " — segurando " + n + " (" + (hold / 1000) + "s)");
+                string down = SendKey(v, false);
+                if (down.Length > 0) { lock (gate) lastError = "down de " + n + " falhou — " + down; return -1; }
+                bool kept = Hold(hold);
+                string up = SendKey(v, true);
+                if (up.Length > 0) { lock (gate) lastError = "CRÍTICA: UP de " + n + " não confirmado — " + up; return -1; }
+                Publish("soltou " + n);
+                if (!kept) return -1;
+                if (!Sleep(stepIntervalMs)) return -1;
+                return (i + 1) % 6;
             }
-            return true;
+            if (!Sleep(100)) return -1;
+            return startIdx;
         }
 
-        bool SendKey(ushort vk, string name) {
-            if (!Authorized()) return false;
+        string SendKey(ushort v, bool up) {
             IntPtr h;
             lock (gate) h = hwnd;
-            string down = backgroundSender(h, vk, false);
-            if (down.Length > 0) { lock (gate) lastError = "Move 2: down " + name + " falhou — " + down; return false; }
+            return backgroundSender(h, v, up);
+        }
+
+        // Aperta a tecla de ataque (DOWN + UP) com retry no UP.
+        void PressKey(ushort v, string name) {
+            if (!Authorized()) return;
+            string down = SendKey(v, false);
+            if (down.Length > 0) { lock (gate) lastError = "down de " + name + " falhou — " + down; return; }
             for (int i = 0; i < 4; i++) {
-                if (!Authorized()) return false;
-                string up = backgroundSender(h, vk, true);
-                if (up.Length == 0) return true;
+                if (!Authorized()) return;
+                string up = SendKey(v, true);
+                if (up.Length == 0) return;
                 if (i + 1 < 4) Thread.Sleep(15);
             }
             lock (gate) lastError = "CRÍTICA: UP de " + name + " não confirmado após DOWN; cleanup pendente";
-            return false;
         }
 
         bool Capture(out Bitmap bitmap, out string error) {
@@ -200,6 +226,15 @@ namespace UOPilotNew {
         }
 
         bool Sleep(int ms) {
+            int elapsed = 0;
+            while (elapsed < ms) {
+                if (!Authorized()) return false;
+                Thread.Sleep(Math.Min(50, ms - elapsed)); elapsed += 50;
+            }
+            return Authorized();
+        }
+
+        bool Hold(int ms) {
             int elapsed = 0;
             while (elapsed < ms) {
                 if (!Authorized()) return false;
