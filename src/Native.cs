@@ -8,10 +8,12 @@ namespace UOPilotNew {
         public const int WM_HOTKEY = 0x0312, MOD_NOREPEAT = 0x4000, VK_F12 = 0x7B, VK_LBUTTON=0x01, VK_RBUTTON=0x02;
         public const int WH_KEYBOARD_LL = 13, LLKHF_INJECTED=0x10;
         public const int WH_MOUSE_LL = 14;
+        public const uint WM_MOUSEMOVE = 0x0200;
         public const uint WM_LBUTTONDOWN = 0x0201, WM_LBUTTONUP = 0x0202;
         public const uint WM_RBUTTONDOWN = 0x0204, WM_RBUTTONUP = 0x0205;
+        public const uint MK_LBUTTON = 0x0001, MK_RBUTTON = 0x0002;
         public const uint LLMHF_INJECTED = 0x00000001;
-        public const uint SW_RESTORE = 9, INPUT_MOUSE = 0, INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2;
+        public const uint SW_RESTORE = 9, INPUT_MOUSE = 0, INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2, KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_SCANCODE = 0x0008;
         public const uint WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
         public const uint MOUSEEVENTF_MOVE=0x0001,MOUSEEVENTF_LEFTDOWN=0x0002,MOUSEEVENTF_LEFTUP=0x0004,MOUSEEVENTF_RIGHTDOWN=0x0008,MOUSEEVENTF_RIGHTUP=0x0010,MOUSEEVENTF_VIRTUALDESK=0x4000,MOUSEEVENTF_ABSOLUTE=0x8000;
         const int SM_XVIRTUALSCREEN=76,SM_YVIRTUALSCREEN=77,SM_CXVIRTUALSCREEN=78,SM_CYVIRTUALSCREEN=79;
@@ -96,7 +98,7 @@ namespace UOPilotNew {
         public static bool MouseLeftUp(out int win32Error){return SendMouse(MOUSEEVENTF_LEFTUP,0,0,out win32Error);}
         public static bool MouseButtonDown(bool right,out int win32Error){return SendMouse(right?MOUSEEVENTF_RIGHTDOWN:MOUSEEVENTF_LEFTDOWN,0,0,out win32Error);}
         public static bool MouseButtonUp(bool right,out int win32Error){return SendMouse(right?MOUSEEVENTF_RIGHTUP:MOUSEEVENTF_LEFTUP,0,0,out win32Error);}
-        public static bool Keyboard(ushort key,bool up,out int win32Error){INPUT[] input=new INPUT[1];input[0].type=INPUT_KEYBOARD;input[0].U.ki.wVk=key;if(up)input[0].U.ki.dwFlags=KEYEVENTF_KEYUP;uint sent=SendInput(1,input,Marshal.SizeOf(typeof(INPUT)));win32Error=sent==1?0:Marshal.GetLastWin32Error();if(sent!=1&&win32Error==0)win32Error=31;return sent==1;}
+        public static bool Keyboard(ushort key,bool up,out int win32Error){INPUT[] input=new INPUT[1];input[0].type=INPUT_KEYBOARD;input[0].U.ki.wVk=key;input[0].U.ki.wScan=(ushort)(MapVirtualKey(key,0)&0xFF);uint flags=KEYEVENTF_SCANCODE;if(IsExtendedKey(key))flags|=KEYEVENTF_EXTENDEDKEY;if(up)flags|=KEYEVENTF_KEYUP;input[0].U.ki.dwFlags=flags;uint sent=SendInput(1,input,Marshal.SizeOf(typeof(INPUT)));win32Error=sent==1?0:Marshal.GetLastWin32Error();if(sent!=1&&win32Error==0)win32Error=31;return sent==1;}
         // Keys that live on the extended keyboard: the second byte of the scan
         // code is injected via the extended-key flag (bit 24) in WM_KEYDOWN/UP.
         public static bool IsExtendedKey(ushort vk){
@@ -130,6 +132,27 @@ namespace UOPilotNew {
             return true;
         }
         public static bool IsOnVirtualDesktop(Point p){int x=GetSystemMetrics(SM_XVIRTUALSCREEN),y=GetSystemMetrics(SM_YVIRTUALSCREEN),w=GetSystemMetrics(SM_CXVIRTUALSCREEN),h=GetSystemMetrics(SM_CYVIRTUALSCREEN);return w>0&&h>0&&p.X>=x&&p.X<x+w&&p.Y>=y&&p.Y<y+h;}
+        // Cursor virtual (PostMessage): envia WM_MOUSEMOVE + clique direto à
+        // janela sem mover o cursor real e sem exigir foco (funciona em
+        // background). lParam carrega coordenadas CLIENTE; a entrada screen é
+        // convertida via o retângulo cliente atual. Há um pequeno hold entre
+        // DOWN e UP para o cliente enxergar um clique real.
+        public static bool PostMouseClick(IntPtr hwnd,Point screen,bool right,out int win32Error){
+            win32Error=0;
+            if(hwnd==IntPtr.Zero){win32Error=1400;return false;}
+            Rectangle client;
+            if(!Client(hwnd,out client)){win32Error=1400;return false;}
+            int x=screen.X-client.Left,y=screen.Y-client.Top;
+            if(x<0||y<0){win32Error=1419;return false;}
+            IntPtr lParam=(IntPtr)((y<<16)|(x&0xFFFF));
+            uint down=right?WM_RBUTTONDOWN:WM_LBUTTONDOWN,up=right?WM_RBUTTONUP:WM_LBUTTONUP;
+            uint mk=right?MK_RBUTTON:MK_LBUTTON;
+            if(!PostMessage(hwnd,WM_MOUSEMOVE,IntPtr.Zero,lParam)){win32Error=Marshal.GetLastWin32Error();if(win32Error==0)win32Error=5;return false;}
+            if(!PostMessage(hwnd,down,(IntPtr)mk,lParam)){win32Error=Marshal.GetLastWin32Error();if(win32Error==0)win32Error=5;return false;}
+            System.Threading.Thread.Sleep(30);
+            if(!PostMessage(hwnd,up,IntPtr.Zero,lParam)){win32Error=Marshal.GetLastWin32Error();if(win32Error==0)win32Error=5;return false;}
+            return true;
+        }
         // Sends a full Ctrl+L chord directly to a window via PostMessage
         // (WM_KEYDOWN/WM_KEYUP). This is the classic UOPilot "post" approach:
         // unlike SendInput it works even when the target window is in the

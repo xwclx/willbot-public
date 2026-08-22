@@ -27,10 +27,17 @@ namespace UOPilotNew {
         public AutoFishingSnapshot(IntPtr hwnd,uint pid,long generation,NormalizedClientPoint rod,NormalizedClientRectangle waterArea,int delayMs,int cycleMs,int cycleLimit,Func<long> currentGeneration,Func<bool> stopRequested,Func<bool> healerActive,Action<AutoFishingStatus> status){Hwnd=hwnd;Pid=pid;Generation=generation;Rod=rod==null?null:rod.Copy();WaterArea=waterArea==null?null:waterArea.Copy();RodToWaterDelayMs=delayMs;CycleIntervalMs=cycleMs;CycleLimit=cycleLimit;CurrentGeneration=currentGeneration;StopRequested=stopRequested;HealerActive=healerActive;Status=status;}
     }
     public sealed class NativeAutoFishingPlatform : IAutoFishingPlatform {
+        // Cursor virtual: quando true, cliques vão via PostMessage (background),
+        // sem mover o cursor real e sem exigir foco/primeiro plano.
+        public static volatile bool UseBackgroundInput;
         public bool TryGetClient(IntPtr hwnd,uint pid,out Rectangle client,out string error){client=Rectangle.Empty;error="";uint actual;if(hwnd==IntPtr.Zero||!Native.IsWindow(hwnd)||!Native.IsWindowVisible(hwnd)||Native.IsIconic(hwnd)){error="janela inválida, oculta ou minimizada";return false;}Native.GetWindowThreadProcessId(hwnd,out actual);if(actual==0||actual!=pid){error="PID do alvo mudou";return false;}if(!Native.Client(hwnd,out client)){error="área cliente indisponível";return false;}return true;}
-        public bool Focus(IntPtr hwnd,out string error){error="";if(Native.GetForegroundWindow()==hwnd)return true;if(!Native.SetForegroundWindow(hwnd)){error="SetForegroundWindow falhou (erro "+Marshal.GetLastWin32Error()+")";return false;}return true;}
-        public bool IsForeground(IntPtr hwnd){return Native.GetForegroundWindow()==hwnd;}
-        public bool Click(IntPtr hwnd,Point screen,FishingMouseButton button,out string error){error="";if(Native.GetForegroundWindow()!=hwnd){error="alvo perdeu o foco antes do input";return false;}long op=AutomationRuntime.Input.NextOperationId();return AutomationRuntime.Input.Click(op,screen,button==FishingMouseButton.Right?InputMouseButton.Right:InputMouseButton.Left,delegate{return Native.GetForegroundWindow()==hwnd;},out error);}
+        public bool Focus(IntPtr hwnd,out string error){error="";if(UseBackgroundInput)return true;if(Native.GetForegroundWindow()==hwnd)return true;if(!Native.SetForegroundWindow(hwnd)){error="SetForegroundWindow falhou (erro "+Marshal.GetLastWin32Error()+")";return false;}return true;}
+        public bool IsForeground(IntPtr hwnd){if(UseBackgroundInput)return true;return Native.GetForegroundWindow()==hwnd;}
+        public bool Click(IntPtr hwnd,Point screen,FishingMouseButton button,out string error){
+            error="";
+            if(UseBackgroundInput){int code;bool ok=Native.PostMouseClick(hwnd,screen,button==FishingMouseButton.Right,out code);error=ok?"":"PostMessage clique recusado (código "+code+")";return ok;}
+            if(Native.GetForegroundWindow()!=hwnd){error="alvo perdeu o foco antes do input";return false;}long op=AutomationRuntime.Input.NextOperationId();return AutomationRuntime.Input.Click(op,screen,button==FishingMouseButton.Right?InputMouseButton.Right:InputMouseButton.Left,delegate{return Native.GetForegroundWindow()==hwnd;},out error);
+        }
     }
     public sealed class AutoFishingController : IDisposable {
         const int WorkerJoinMs=2000;
