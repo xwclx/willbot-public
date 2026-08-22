@@ -16,7 +16,7 @@ if errorlevel 1 goto :erro
 echo.
 echo === Build OK! Abrindo Willbot... ===
 echo.
-start "" "%~dp0build\UOPilotNew.exe"
+start "" "%~dp0build\Willbot.exe"
 exit /b 0
 
 :erro
