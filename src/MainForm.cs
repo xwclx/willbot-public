@@ -783,8 +783,8 @@ namespace UOPilotNew {
             // Trava Mira e Alarme. Cada card/controles vive na sua TabPage.
             TableLayoutPanel root=Grid(1,1);root.Dock=DockStyle.Fill;root.Padding=new Padding(7);root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));page.Controls.Add(root);
             TabControl tabs=new TabControl();tabs.Name="toolsTabs";tabs.Dock=DockStyle.Fill;tabs.ItemSize=new Size(105,24);tabs.SizeMode=TabSizeMode.Fixed;tabs.Multiline=true;
-            TabPage push=new TabPage("Push Loot"),eat=new TabPage("Eat Food"),alarm=new TabPage("Alarme"),logout=new TabPage("Deslogar"),move=new TabPage("Move"),walk=new TabPage("Walk");
-            tabs.TabPages.Add(push);tabs.TabPages.Add(eat);tabs.TabPages.Add(alarm);tabs.TabPages.Add(logout);tabs.TabPages.Add(move);tabs.TabPages.Add(walk);
+            TabPage push=new TabPage("Push Loot"),eat=new TabPage("Eat Food"),alarm=new TabPage("Alarme"),logout=new TabPage("Deslogar"),move=new TabPage("Move"),move2=new TabPage("Move 2"),walk=new TabPage("Walk");
+            tabs.TabPages.Add(push);tabs.TabPages.Add(eat);tabs.TabPages.Add(alarm);tabs.TabPages.Add(logout);tabs.TabPages.Add(move);tabs.TabPages.Add(move2);tabs.TabPages.Add(walk);
             root.Controls.Add(tabs,0,0);
             TableLayoutPanel pr=NarrowStack(push,300);pr.RowCount=9;
             Label title=NarrowLabel("Push Loot");title.Font=new Font(Font,FontStyle.Bold);title.Height=28;pr.Controls.Add(title,0,0);
@@ -800,6 +800,7 @@ namespace UOPilotNew {
             TableLayoutPanel ar=NarrowStack(alarm,270);ar.RowCount=1;BuildAlarmToolsCard(ar,0);
             TableLayoutPanel lr=NarrowStack(logout,270);lr.RowCount=1;BuildLogoutToolsCard(lr,0);
             TableLayoutPanel mr=NarrowStack(move,320);mr.RowCount=1;BuildMoveToolsCard(mr,0);
+            TableLayoutPanel m2r=NarrowStack(move2,340);m2r.RowCount=1;BuildMove2ToolsCard(m2r,0);
             TableLayoutPanel wr=NarrowStack(walk,430);wr.RowCount=1;BuildWalkToolsCard(wr,0);
         }
         // ---- Eat Food (aba Tools) ----
@@ -846,8 +847,8 @@ namespace UOPilotNew {
         // tecla1 → intervalo1 → tecla2 → intervalo2. Continua vigiando e
         // re-dispara a cada mudança (decisão do usuário 1-a).
         void BuildMoveToolsCard(TableLayoutPanel root,int row){
-            TableLayoutPanel g;GroupBox card=NarrowCard("Move (2 macros em sequência)",470,out g);
-            g.RowCount=13;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
+            TableLayoutPanel g;GroupBox card=NarrowCard("Move (2 macros em sequência)",320,out g);
+            g.RowCount=8;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
             moveEnable=new CheckBox();moveEnable.Text="Move";moveEnable.Dock=DockStyle.Fill;moveEnable.Padding=new Padding(4,0,0,0);moveEnable.CheckedChanged+=MoveEnableChanged;g.Controls.Add(moveEnable,0,0);g.SetColumnSpan(moveEnable,2);
             TableLayoutPanel regionRow=Grid(2,1);regionRow.Dock=DockStyle.Fill;regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));regionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));moveSelectRegion=TrainerButton("Selecionar região");moveSelectRegion.Click+=delegate{SelectMoveRegion();};regionRow.Controls.Add(moveSelectRegion,0,0);moveRegionState=InfoLabel();moveRegionState.Dock=DockStyle.Fill;regionRow.Controls.Add(moveRegionState,1,0);AddNarrowField(g,1,"Região",regionRow);
             moveSensitivity=new NumericUpDown();moveSensitivity.Minimum=1;moveSensitivity.Maximum=10;moveSensitivity.Value=2;moveSensitivity.MaximumSize=new Size(150,0);moveSensitivity.ValueChanged+=MoveSensitivityChanged;AddNarrowField(g,2,"Sensibilidade",moveSensitivity);
@@ -856,11 +857,20 @@ namespace UOPilotNew {
             TableLayoutPanel keyRow2=Grid(2,1);keyRow2.Dock=DockStyle.Fill;keyRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));keyRow2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));moveKey2=new ComboBox();moveKey2.DropDownStyle=ComboBoxStyle.DropDown;moveKey2.AutoCompleteMode=AutoCompleteMode.SuggestAppend;moveKey2.AutoCompleteSource=AutoCompleteSource.ListItems;moveKey2.MaximumSize=new Size(120,0);AddKeyNames(moveKey2);moveKey2.TextChanged+=MoveChanged;keyRow2.Controls.Add(moveKey2,0,0);moveInterval2=new NumericUpDown();moveInterval2.Minimum=1;moveInterval2.Maximum=60000;moveInterval2.Value=1000;moveInterval2.Increment=50;moveInterval2.MaximumSize=new Size(120,0);moveInterval2.ValueChanged+=MoveChanged;keyRow2.Controls.Add(moveInterval2,1,0);AddNarrowField(g,5,"Tecla 2 + Intervalo 2 ms",keyRow2);
             g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));moveStatus=InfoLabel();moveStatus.Height=42;moveStatus.Text="Status: parado — selecione a região a vigiar";moveStatus.TextAlign=ContentAlignment.TopLeft;moveStatus.Padding=new Padding(8);g.Controls.Add(moveStatus,0,6);g.SetColumnSpan(moveStatus,2);
             g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));Label hint=NarrowLabel("A cada mudança no battle: tecla1 → intervalo1 → tecla2 → intervalo2");hint.ForeColor=Color.FromArgb(158,151,135);g.Controls.Add(hint,0,7);g.SetColumnSpan(hint,2);
-            g.RowStyles.Add(new RowStyle(SizeType.Absolute,26));move2Enable=new CheckBox();move2Enable.Text="Move 2 (Targeting)";move2Enable.Dock=DockStyle.Fill;move2Enable.Padding=new Padding(4,0,0,0);move2Enable.CheckedChanged+=Move2EnableChanged;g.Controls.Add(move2Enable,0,8);g.SetColumnSpan(move2Enable,2);
-            TableLayoutPanel tRegionRow=Grid(2,1);tRegionRow.Dock=DockStyle.Fill;tRegionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));tRegionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));move2SelectRegion=TrainerButton("Selecionar região do battle");move2SelectRegion.Click+=delegate{SelectMove2Region();};tRegionRow.Controls.Add(move2SelectRegion,0,0);move2RegionState=InfoLabel();move2RegionState.Dock=DockStyle.Fill;tRegionRow.Controls.Add(move2RegionState,1,0);AddNarrowField(g,9,"Targeting: região",tRegionRow);
-            TableLayoutPanel attackRow=Grid(2,1);attackRow.Dock=DockStyle.Fill;attackRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));attackRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));move2AttackKey=new ComboBox();move2AttackKey.DropDownStyle=ComboBoxStyle.DropDown;move2AttackKey.AutoCompleteMode=AutoCompleteMode.SuggestAppend;move2AttackKey.AutoCompleteSource=AutoCompleteSource.ListItems;move2AttackKey.MaximumSize=new Size(120,0);AddKeyNames(move2AttackKey);move2AttackKey.Text="Space";move2AttackKey.TextChanged+=Move2Changed;attackRow.Controls.Add(move2AttackKey,0,0);move2AttackInterval=new NumericUpDown();move2AttackInterval.Minimum=50;move2AttackInterval.Maximum=60000;move2AttackInterval.Value=400;move2AttackInterval.Increment=50;move2AttackInterval.MaximumSize=new Size(120,0);move2AttackInterval.ValueChanged+=Move2Changed;attackRow.Controls.Add(move2AttackInterval,1,0);AddNarrowField(g,10,"Ataque + intervalo (ms)",attackRow);
-            move2MoveInterval=new NumericUpDown();move2MoveInterval.Minimum=100;move2MoveInterval.Maximum=60000;move2MoveInterval.Value=2000;move2MoveInterval.Increment=100;move2MoveInterval.MaximumSize=new Size(150,0);move2MoveInterval.ValueChanged+=Move2Changed;AddNarrowField(g,11,"Intervalo do move (ms)",move2MoveInterval);
-            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));move2Status=InfoLabel();move2Status.Height=42;move2Status.Text="Status: parado — selecione a região do battle para atacar com espaço";move2Status.TextAlign=ContentAlignment.TopLeft;move2Status.Padding=new Padding(8);g.Controls.Add(move2Status,0,12);g.SetColumnSpan(move2Status,2);
+            root.Controls.Add(card,0,row);
+        }
+        // ---- Move 2 (Targeting): sub-aba própria. Vigia uma região de BATTLE;
+        // quando muda (monstro) aperta a tecla de ataque repetidamente; quando
+        // volta ao original, executa a sequência de move (tecla1 → tecla2).
+        void BuildMove2ToolsCard(TableLayoutPanel root,int row){
+            TableLayoutPanel g;GroupBox card=NarrowCard("Move 2 (Targeting)",330,out g);
+            g.RowCount=6;g.RowStyles.Add(new RowStyle(SizeType.Absolute,28));
+            move2Enable=new CheckBox();move2Enable.Text="Move 2 (Targeting)";move2Enable.Dock=DockStyle.Fill;move2Enable.Padding=new Padding(4,0,0,0);move2Enable.CheckedChanged+=Move2EnableChanged;g.Controls.Add(move2Enable,0,0);g.SetColumnSpan(move2Enable,2);
+            TableLayoutPanel tRegionRow=Grid(2,1);tRegionRow.Dock=DockStyle.Fill;tRegionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));tRegionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));move2SelectRegion=TrainerButton("Selecionar região do battle");move2SelectRegion.Click+=delegate{SelectMove2Region();};tRegionRow.Controls.Add(move2SelectRegion,0,0);move2RegionState=InfoLabel();move2RegionState.Dock=DockStyle.Fill;tRegionRow.Controls.Add(move2RegionState,1,0);AddNarrowField(g,1,"Região do battle",tRegionRow);
+            TableLayoutPanel attackRow=Grid(2,1);attackRow.Dock=DockStyle.Fill;attackRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));attackRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));move2AttackKey=new ComboBox();move2AttackKey.DropDownStyle=ComboBoxStyle.DropDown;move2AttackKey.AutoCompleteMode=AutoCompleteMode.SuggestAppend;move2AttackKey.AutoCompleteSource=AutoCompleteSource.ListItems;move2AttackKey.MaximumSize=new Size(120,0);AddKeyNames(move2AttackKey);move2AttackKey.Text="Space";move2AttackKey.TextChanged+=Move2Changed;attackRow.Controls.Add(move2AttackKey,0,0);move2AttackInterval=new NumericUpDown();move2AttackInterval.Minimum=50;move2AttackInterval.Maximum=60000;move2AttackInterval.Value=400;move2AttackInterval.Increment=50;move2AttackInterval.MaximumSize=new Size(120,0);move2AttackInterval.ValueChanged+=Move2Changed;attackRow.Controls.Add(move2AttackInterval,1,0);AddNarrowField(g,2,"Ataque + intervalo (ms)",attackRow);
+            move2MoveInterval=new NumericUpDown();move2MoveInterval.Minimum=100;move2MoveInterval.Maximum=60000;move2MoveInterval.Value=2000;move2MoveInterval.Increment=100;move2MoveInterval.MaximumSize=new Size(150,0);move2MoveInterval.ValueChanged+=Move2Changed;AddNarrowField(g,3,"Intervalo do move (ms)",move2MoveInterval);
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute,42));move2Status=InfoLabel();move2Status.Height=42;move2Status.Text="Status: parado — selecione a região do battle para atacar com espaço";move2Status.TextAlign=ContentAlignment.TopLeft;move2Status.Padding=new Padding(8);g.Controls.Add(move2Status,0,4);g.SetColumnSpan(move2Status,2);
+            g.RowStyles.Add(new RowStyle(SizeType.Absolute,46));Label hint=NarrowLabel("Mudou? ataca (espaço). Voltou ao original? move (tecla1 → tecla2).");hint.ForeColor=Color.FromArgb(158,151,135);g.Controls.Add(hint,0,5);g.SetColumnSpan(hint,2);
             root.Controls.Add(card,0,row);
         }
         // ---- Walk (aba Tools): loop infinito de setas (etapas 1..6, na ordem,
