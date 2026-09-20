@@ -50,13 +50,13 @@ namespace UOPilotNew {
                             if (args.Length > 2) {
                                 string directory = System.IO.Path.GetDirectoryName(args[2]);
                                 string name = System.IO.Path.GetFileNameWithoutExtension(args[2]);
-                                string[] pages = { "general", "heal", "fishing", "trainer", "tools", "hotkeys", "debug" };
+                                string[] pages = { "general", "heal", "fishing", "tools", "hotkeys", "debug" };
                                 form.Size = new Size(330, 720);
-                                for (int i = 0; i < 7; i++) { form.ScrollPageTopForSmoke(i); form.Refresh(); Application.DoEvents(); Capture(form, System.IO.Path.Combine(directory, name + "-330-" + pages[i] + ".png")); }
+                                for (int i = 0; i < 6; i++) { form.ScrollPageTopForSmoke(i); form.Refresh(); Application.DoEvents(); Capture(form, System.IO.Path.Combine(directory, name + "-330-" + pages[i] + ".png")); }
                                 form.Size = new Size(600, 720);
                                 for (int i = 0; i < 2; i++) { form.ScrollPageTopForSmoke(i); form.Refresh(); Application.DoEvents(); Capture(form, System.IO.Path.Combine(directory, name + "-600-" + pages[i] + ".png")); }
                                 form.Size = new Size(320, 560);
-                                for (int i = 0; i < 7; i++) {
+                                for (int i = 0; i < 6; i++) {
                                     form.ScrollPageTopForSmoke(i);
                                     form.Refresh();
                                     Application.DoEvents();

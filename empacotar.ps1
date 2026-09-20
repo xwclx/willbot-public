@@ -35,9 +35,9 @@ WILLBOT v$Versao
 COMO USAR:
 1. Extraia esta pasta para qualquer lugar (ex.: C:\Willbot).
 2. Abra a pasta app e execute Willbot.exe.
-3. Na primeira abertura, crie sua conta (e-mail + senha).
-   - O campo de chave ja vem preenchido (chave FREE embutida).
-4. Pronto.
+3. Sem cadastro, sem licenca: o programa e livre e abre direto.
+4. Para usar, selecione a janela do jogo (DeusOld / OT de Tibia) como alvo
+   e configure as funcoes desejadas (Heal, Auto Fishing, Tools, etc.).
 
 OBSERVACOES:
 - Nao mova o executavel para fora da pasta app: o app guarda sua

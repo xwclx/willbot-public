@@ -59,17 +59,17 @@ class MainFormSecuritySmoke {
         Need(main.GetField("licenseExpiryLabel",hidden).GetValue(form)!=null,
              "label de expiração da licença ausente na faixa operacional");
         Need(main.GetField("status",hidden).GetValue(form)==null&&main.GetField("f12Help",hidden).GetValue(form)==null,"footer/status final legado ainda existe");
-        Array nav=(Array)main.GetField("navigationButtons",hidden).GetValue(form);Panel[] pages=(Panel[])main.GetField("contentPanels",hidden).GetValue(form);Need(nav.Length==7&&pages.Length==7,"UI não possui 7 ClassicNavButton/páginas");
-        for(int i=0;i<7;i++)Need(nav.GetValue(i)!=null&&nav.GetValue(i).GetType().Name=="ClassicNavButton","navegação "+i+" não é ClassicNavButton");
+        Array nav=(Array)main.GetField("navigationButtons",hidden).GetValue(form);Panel[] pages=(Panel[])main.GetField("contentPanels",hidden).GetValue(form);Need(nav.Length==6&&pages.Length==6,"UI não possui 6 ClassicNavButton/páginas");
+        for(int i=0;i<6;i++)Need(nav.GetValue(i)!=null&&nav.GetValue(i).GetType().Name=="ClassicNavButton","navegação "+i+" não é ClassicNavButton");
         // ---- Ícones de navegação embutidos (v14) ----
         Type navType=nav.GetValue(0).GetType();
         FieldInfo artVersion=navType.GetField("ArtVersion",BindingFlags.Public|BindingFlags.Static);
         Need(artVersion!=null&&(int)artVersion.GetValue(null)>=4,"ArtVersion de ClassicNavButton não publicado/atualizado (v14)");
-        string[] iconResources={"Willbot.Icons.General","Willbot.Icons.Heal","Willbot.Icons.AutoFishing","Willbot.Icons.Trainer","Willbot.Icons.Tools","Willbot.Icons.Debug","Willbot.Icons.Hotkeys"};
+        string[] iconResources={"Willbot.Icons.General","Willbot.Icons.Heal","Willbot.Icons.AutoFishing","Willbot.Icons.Tools","Willbot.Icons.Debug","Willbot.Icons.Hotkeys"};
         string[] manifestResources=app.GetManifestResourceNames();
         foreach(string resource in iconResources)Need(Array.IndexOf(manifestResources,resource)>=0,"recurso de ícone ausente: "+resource);
         foreach(string resource in iconResources){
-            bool autoOrTrainer=resource=="Willbot.Icons.AutoFishing"||resource=="Willbot.Icons.Trainer";
+            bool autoOrTrainer=resource=="Willbot.Icons.AutoFishing";
             using(System.IO.Stream stream=app.GetManifestResourceStream(resource)){
                 Need(stream!=null,"recurso de ícone não decodifica stream: "+resource);
                 using(Bitmap icon=new Bitmap(stream)){
@@ -123,7 +123,7 @@ class MainFormSecuritySmoke {
 
         NumericUpDown cycle=Field<NumericUpDown>(main,form,"fishingCycleLimit",hidden);Control fishingStart=Field<Control>(main,form,"fishingStart",hidden);Need(cycle!=null&&fishingStart.Text=="Pescar","Fishing v12 sem CycleLimit/Pescar");Need(!HasText(pages[2],"Testar 1 ciclo")&&!HasText(pages[2],"Iniciar"),"Fishing contém ações legadas");
         NumericUpDown hold=Field<NumericUpDown>(main,form,"pushLootHold",hidden);TextBox toolsHotkey=Field<TextBox>(main,form,"toolsHotkeyCapture",hidden);Button pushStop=Field<Button>(main,form,"pushLootStop",hidden);Need(hold!=null&&toolsHotkey!=null&&toolsHotkey.Cursor==Cursors.Hand,"Tools sem hold/hotkey direta");Need(pushStop!=null&&pushStop.Text=="Parar","Tools sem Parar (hotkey Push Loot direta)");Need(Field<Button>(main,form,"pushLootRun",hidden)==null||Field<Button>(main,form,"pushLootRun",hidden).Text!="Executar Push Loot","Tools não deveria depender de botão Executar Push Loot (mouse deve ficar na origem)");
-        Need(TextCount(pages[4],"Alterar")==0&&TextCount(pages[4],"Limpar")==0&&TextCount(pages[6],"Alterar")==0&&TextCount(pages[6],"Limpar")==0,"Hotkeys ainda possuem botões Alterar/Limpar");TextBox[] captures=(TextBox[])main.GetField("hotkeyCapture",hidden).GetValue(form);Need(captures[0]==null&&captures[1]!=null&&captures[2]==null,"Hotkeys: deve restar só a edição de Pause (StopAll/PushLoot fora das hotkeys)");Need(captures[1].Cursor==Cursors.Hand,"campo de hotkey Pause não é clicável");
+        Need(TextCount(pages[4],"Alterar")==0&&TextCount(pages[4],"Limpar")==0&&TextCount(pages[5],"Alterar")==0&&TextCount(pages[5],"Limpar")==0,"Hotkeys ainda possuem botões Alterar/Limpar");TextBox[] captures=(TextBox[])main.GetField("hotkeyCapture",hidden).GetValue(form);Need(captures[0]==null&&captures[1]!=null&&captures[2]==null,"Hotkeys: deve restar só a edição de Pause (StopAll/PushLoot fora das hotkeys)");Need(captures[1].Cursor==Cursors.Hand,"campo de hotkey Pause não é clicável");
         bool menuFound=false;foreach(Control c in All(form))if(c.GetType().Name=="ClassicMenuButton"){menuFound=true;break;}Need(menuFound&&main.GetField("pinIndicator",hidden)!=null,"menu ⋮ de três pontos ou pin ausente");
 
         // ---- Edition gate UI checks (default FREE) ----
@@ -131,23 +131,23 @@ class MainFormSecuritySmoke {
         Need(gate.GetType().GetProperty("Edition").GetValue(gate,null).ToString()=="Free","default deve ser Free");
         object provider=gate.GetType().GetProperty("Provider").GetValue(gate,null);Need(provider.GetType().Name=="FakePlanProvider","provider deve ser fake testável");
         PropertyInfo navBlocked=nav.GetValue(0).GetType().GetProperty("Blocked",BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic);
-        bool[] expectBlocked={false,true,true,true,true,false,false};
-        for(int i=0;i<7;i++)Need((bool)navBlocked.GetValue(nav.GetValue(i),null)==expectBlocked[i],"estado de bloqueio do nav "+i+" incorreto na versão gratuita");
-        Label[] notices=(Label[])main.GetField("editionNotices",hidden).GetValue(form);Need(notices!=null&&notices.Length==7,"editionNotices ausente");
+        bool[] expectBlocked={false,true,true,true,false,false};
+        for(int i=0;i<6;i++)Need((bool)navBlocked.GetValue(nav.GetValue(i),null)==expectBlocked[i],"estado de bloqueio do nav "+i+" incorreto na versão gratuita");
+        Label[] notices=(Label[])main.GetField("editionNotices",hidden).GetValue(form);Need(notices!=null&&notices.Length==6,"editionNotices ausente");
         MethodInfo selectPage=main.GetMethod("SelectContentForSmoke",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public);
-        for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(notices[i]!=null&&notices[i].Visible,"aviso de bloqueio ausente na página "+i);else Need(notices[i]==null||!notices[i].Visible,"página livre "+i+" não deve exibir aviso de bloqueio");}
-        // Módulos premium (Heal/AutoFishing/Trainer/Tools) mostram "Bloqueado na
-        // versão gratuita" no Free; Trainer é um módulo Premium normal agora.
-        for(int i=1;i<=4;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();Need(notices[i]!=null&&notices[i].Text.IndexOf("Bloqueado na versão gratuita",StringComparison.Ordinal)>=0,"aviso de Premium ausente na página "+i);}
+        for(int i=0;i<6;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=3;if(premium)Need(notices[i]!=null&&notices[i].Visible,"aviso de bloqueio ausente na página "+i);else Need(notices[i]==null||!notices[i].Visible,"página livre "+i+" não deve exibir aviso de bloqueio");}
+        // Módulos premium (Heal/AutoFishing/Tools) mostram "Bloqueado na
+        // versão gratuita" no Free; o Trainer foi removido do produto.
+        for(int i=1;i<=3;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();Need(notices[i]!=null&&notices[i].Text.IndexOf("Bloqueado na versão gratuita",StringComparison.Ordinal)>=0,"aviso de Premium ausente na página "+i);}
         // ---- Botão "Entrar / Criar conta" nas páginas bloqueadas (acesso por login) ----
         FieldInfo activateField=main.GetField("activateButtons",hidden);Need(activateField!=null,"activateButtons ausente");
-        Button[] activateButtons=(Button[])activateField.GetValue(form);Need(activateButtons!=null&&activateButtons.Length==7,"activateButtons ausente");
+        Button[] activateButtons=(Button[])activateField.GetValue(form);Need(activateButtons!=null&&activateButtons.Length==6,"activateButtons ausente");
         MethodInfo activateAction=main.GetMethod("UpgradeLicenseFromUi",hidden);Need(activateAction!=null,"UpgradeLicenseFromUi ausente");
         // Ativação por chave SOLTA (ActivationForm) não deve mais ser o fluxo:
         // o acesso é somente por conta. ActivationForm ainda existe (legado),
         // mas a UI não oferece "Ativar com chave" sem login.
         Type upgradeType=app.GetType("UOPilotNew.UpgradeForm",true);Need(upgradeType!=null,"UpgradeForm ausente (upgrade Premium na conta)");
-        for(int i=0;i<7;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=4;if(premium)Need(activateButtons[i]!=null&&activateButtons[i].Visible&&activateButtons[i].Text.IndexOf("Entrar / Criar conta",StringComparison.OrdinalIgnoreCase)>=0,"botão Entrar/Criar conta ausente na página "+i);else Need(activateButtons[i]==null||!activateButtons[i].Visible,"página livre "+i+" não deve exibir botão de conta");}
+        for(int i=0;i<6;i++){selectPage.Invoke(form,new object[]{i});Application.DoEvents();bool premium=i>=1&&i<=3;if(premium)Need(activateButtons[i]!=null&&activateButtons[i].Visible&&activateButtons[i].Text.IndexOf("Entrar / Criar conta",StringComparison.OrdinalIgnoreCase)>=0,"botão Entrar/Criar conta ausente na página "+i);else Need(activateButtons[i]==null||!activateButtons[i].Visible,"página livre "+i+" não deve exibir botão de conta");}
         // ---- Conta Willbot: LoginForm alcançável + caminhos Entrar/Criar conta ----
         Type loginType=app.GetType("UOPilotNew.LoginForm",true);Need(loginType!=null,"LoginForm ausente");
         Need(loginType.GetField("loginButton",hidden)!=null,"LoginForm sem botão Entrar");
@@ -256,7 +256,6 @@ class MainFormSecuritySmoke {
         main.GetMethod("UpdateFishingControls",hidden).Invoke(form,null);main.GetMethod("UpdateTrainerUi",hidden).Invoke(form,null);
         Need(!fishingStart.Enabled,"Pescar deve estar desabilitado na versão gratuita mesmo com perfil ativo");
         Need(!((CheckBox)main.GetField("fishingEnable",hidden).GetValue(form)).Enabled,"Ativar Auto Fishing deve estar desabilitado na versão gratuita");
-        Need(HasText(pages[3],"Selecionar Battle List"),"Trainer não mostra a UI reativada (Selecionar Battle List)");
         Console.Error.WriteLine("STEP-1 trainer warning ok");
         // ---- Edition gate runtime checks (start recusado, zero worker) ----
         master.Checked=true;Application.DoEvents();Console.Error.WriteLine("STEP-2 master checked");
@@ -300,10 +299,10 @@ class MainFormSecuritySmoke {
         selectPage.Invoke(form,new object[]{1});Application.DoEvents();
         Need(activateButtons[1]!=null&&!activateButtons[1].Visible,"botão Entrar/Criar conta deve sumir na versão Premium");
         Need(master.Enabled,"Heal master deve reabilitar na versão Premium");
-        Need(HasText(pages[3],"Selecionar Battle List"),"página Trainer deve continuar montada (UI completa) e liberada na versão Premium");
-        Need(!(bool)navBlocked.GetValue(nav.GetValue(3),null),"nav Trainer deve sair do bloqueio na versão Premium");
+        Need(HasText(pages[3],"Push Loot"),"página Tools deve continuar montada (UI completa) e liberada na versão Premium");
+        Need(!(bool)navBlocked.GetValue(nav.GetValue(3),null),"nav Tools deve sair do bloqueio na versão Premium");
         selectPage.Invoke(form,new object[]{3});Application.DoEvents();
-        Need(notices[3]==null||!notices[3].Visible,"aviso de Trainer não deve aparecer na versão Premium (módulo liberado)");
+        Need(notices[3]==null||!notices[3].Visible,"aviso de Tools não deve aparecer na versão Premium (módulo liberado)");
         Need(((CheckBox)main.GetField("fishingEnable",hidden).GetValue(form)).Enabled&&fishingStart.Enabled,"Fishing deve reabilitar na versão Premium (perfil ativo)");
         Need(!(bool)navBlocked.GetValue(nav.GetValue(1),null),"nav Heal deve sair do bloqueio na versão Premium");
         master.Checked=true;Application.DoEvents();
